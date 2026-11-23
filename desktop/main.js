@@ -1,0 +1,291 @@
+// Guest Wi-Fi Console: desktop wrapper for the admin console with tray icon and Windows notifications
+// when a guest asks for Wi-Fi on the sign-in page ("Wi-Fi requests").
+//
+// Security notes
+// - The console runs as a normal web page: no Node.js access, context isolation and sandbox on.
+// - Only the configured server is opened inside the app; any other link opens in the default browser.
+// - Certificates: a valid (public) certificate is accepted normally. While the server still uses its
+//   self-signed certificate, the app asks once and then pins that exact certificate (trust on first use).
+//   A different certificate later is refused, unless it is publicly valid.
+const { app, BrowserWindow, Tray, Menu, Notification, nativeImage, session, shell, dialog, ipcMain, net } = require('electron')
+const path = require('path')
+const fs = require('fs')
+
+const APP_ID = 'com.irfmw.guestwifi.console'
+const DEFAULT_URL = 'https://wifi-admin.irfmw.com:8444'
+const POLL_MS = 10000
+const REMIND_MS = 120000
+const PARTITION = 'persist:bgw'
+
+let win = null
+let tray = null
+let settingsWin = null
+let quitting = false
+let pollTimer = null
+let seen = new Set()
+let lastCount = 0
+let lastRemind = 0
+let state = 'starting' // starting | ok | signed-out | offline
+let pendingTrust = null
+
+const startHidden = process.argv.includes('--hidden')
+const asset = (f) => path.join(__dirname, 'assets', f)
+
+// ---------- config ----------
+const cfgPath = () => path.join(app.getPath('userData'), 'config.json')
+function loadCfg() {
+  try { return { url: DEFAULT_URL, pins: {}, trayHintShown: false, ...JSON.parse(fs.readFileSync(cfgPath(), 'utf8')) } } catch { return { url: DEFAULT_URL, pins: {}, trayHintShown: false } }
+}
+function saveCfg() { fs.mkdirSync(path.dirname(cfgPath()), { recursive: true }); fs.writeFileSync(cfgPath(), JSON.stringify(cfg, null, 2)) }
+let cfg = null
+const base = () => cfg.url.replace(/\/+$/, '')
+const baseHost = () => { try { return new URL(cfg.url).hostname } catch { return '' } }
+const sameOrigin = (u) => { try { return new URL(u).origin === new URL(cfg.url).origin } catch { return false } }
+
+// ---------- certificates (trust on first use for the configured host only) ----------
+function setupCertificates(ses) {
+  ses.setCertificateVerifyProc((req, callback) => {
+    if (req.verificationResult === 'net::OK') return callback(-3) // publicly valid: normal checks
+    if (req.hostname !== baseHost()) return callback(-2)
+    const fp = req.certificate.fingerprint
+    const pinned = cfg.pins[req.hostname]
+    if (pinned && pinned === fp) return callback(0)
+    if (pinned && pinned !== fp) {
+      if (!pendingTrust) {
+        pendingTrust = dialog.showMessageBox({
+          type: 'warning', title: 'Certificate changed',
+          message: `The server certificate for ${req.hostname} has changed.`,
+          detail: `This can be expected after a certificate renewal, or it can mean someone is intercepting the connection.\n\nNew fingerprint:\n${fp}\n\nTrust the new certificate only if IT has just changed it.`,
+          buttons: ['Do not connect', 'Trust new certificate'], defaultId: 0, cancelId: 0, noLink: true
+        }).then(r => { if (r.response === 1) { cfg.pins[req.hostname] = fp; saveCfg() } }).finally(() => { pendingTrust = null })
+      }
+      pendingTrust.then(() => callback(cfg.pins[req.hostname] === fp ? 0 : -2))
+      return
+    }
+    if (!pendingTrust) {
+      pendingTrust = dialog.showMessageBox({
+        type: 'question', title: 'Trust this server?',
+        message: `${req.hostname} uses a private (self-signed) certificate.`,
+        detail: `Check with IT that this is the Guest Wi-Fi server, then click Trust. The app remembers this exact certificate and warns you if it ever changes.\n\nFingerprint:\n${fp}`,
+        buttons: ['Cancel', 'Trust'], defaultId: 1, cancelId: 0, noLink: true
+      }).then(r => { if (r.response === 1) { cfg.pins[req.hostname] = fp; saveCfg() } }).finally(() => { pendingTrust = null })
+    }
+    pendingTrust.then(() => callback(cfg.pins[req.hostname] === fp ? 0 : -2))
+  })
+}
+
+// ---------- main window ----------
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1280, height: 860, minWidth: 900, minHeight: 600, show: false,
+    title: 'Guest Wi-Fi Console', icon: asset('icon.png'), backgroundColor: '#f3f5f8',
+    webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false }
+  })
+  win.setMenuBarVisibility(false)
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (sameOrigin(url)) { win.loadURL(url); return { action: 'deny' } }
+    if (/^https?:\/\//.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!sameOrigin(url)) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url) }
+  })
+  win.webContents.on('did-fail-load', (_e, code, desc, url, isMain) => {
+    if (!isMain || code === -3) return
+    win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(offlinePage(desc)))
+  })
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return
+    if (input.key === 'F5' || (input.control && input.key.toLowerCase() === 'r')) { e.preventDefault(); win.loadURL(win.webContents.getURL().startsWith('data:') ? cfg.url : win.webContents.getURL()) }
+    if (input.control && (input.key === '+' || input.key === '=')) { e.preventDefault(); win.webContents.setZoomLevel(win.webContents.getZoomLevel() + 0.5) }
+    if (input.control && input.key === '-') { e.preventDefault(); win.webContents.setZoomLevel(win.webContents.getZoomLevel() - 0.5) }
+    if (input.control && input.key === '0') { e.preventDefault(); win.webContents.setZoomLevel(0) }
+  })
+  win.on('focus', () => { win.flashFrame(false) })
+  win.on('close', (e) => {
+    if (quitting) return
+    e.preventDefault()
+    win.hide()
+    if (!cfg.trayHintShown && Notification.isSupported()) {
+      new Notification({ title: 'Guest Wi-Fi Console is still running', body: 'It stays in the system tray and alerts you about Wi-Fi requests. Right-click the tray icon to quit.', icon: asset('icon.png'), silent: true }).show()
+      cfg.trayHintShown = true; saveCfg()
+    }
+  })
+  win.loadURL(cfg.url)
+  if (!startHidden) win.once('ready-to-show', () => win.show())
+}
+
+function offlinePage(desc) {
+  const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+  return `<!doctype html><meta charset="utf-8"><title>Not connected</title><body style="font-family:Segoe UI,sans-serif;background:#f3f5f8;color:#101828;display:grid;place-items:center;height:100vh;margin:0">
+  <div style="background:#fff;border-radius:14px;padding:32px 36px;max-width:520px;box-shadow:0 1px 3px #0002"><h2 style="margin-top:0;color:#0b3d5c">Cannot reach the Guest Wi-Fi server</h2>
+  <p>${esc(cfg.url)}</p><p style="color:#667085">${esc(desc)}</p>
+  <p>Check the network connection or VPN, then press <b>F5</b> to try again. To change the server address, right-click the tray icon and choose <b>Server address…</b></p></div></body>`
+}
+
+function showWin(pathname) {
+  if (!win) createWindow()
+  if (pathname) win.loadURL(base() + pathname)
+  else if (win.webContents.getURL().startsWith('data:')) win.loadURL(cfg.url)
+  win.show(); if (win.isMinimized()) win.restore(); win.focus()
+}
+
+// ---------- tray + badge ----------
+function updateTray() {
+  if (!tray) return
+  const n = lastCount
+  const status = state === 'signed-out' ? 'Sign in to receive Wi-Fi request alerts'
+    : state === 'offline' ? 'Server not reachable'
+      : n > 0 ? `${n} guest${n === 1 ? '' : 's'} waiting for Wi-Fi` : 'No one waiting'
+  tray.setToolTip(`Guest Wi-Fi Console\n${status}`)
+  tray.setImage(nativeImage.createFromPath(asset(n > 0 ? 'tray-alert.png' : 'tray.png')))
+  if (win) win.setOverlayIcon(n > 0 ? nativeImage.createFromPath(asset('overlay.png')) : null, n > 0 ? `${n} waiting` : '')
+  const login = app.getLoginItemSettings()
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open console', click: () => showWin() },
+    { label: n > 0 ? `Wi-Fi requests (${n} waiting)` : 'Wi-Fi requests', click: () => showWin('/requests') },
+    { label: status, enabled: false },
+    { type: 'separator' },
+    { label: 'Start with Windows', type: 'checkbox', checked: login.openAtLogin, click: (m) => { app.setLoginItemSettings({ openAtLogin: m.checked, args: ['--hidden'] }); updateTray() } },
+    { label: 'Server address…', click: openSettings },
+    { type: 'separator' },
+    { label: 'Quit', click: () => { quitting = true; app.quit() } }
+  ]))
+}
+
+// ---------- polling for Wi-Fi requests ----------
+function fetchJson(urlPath) {
+  return new Promise((resolve) => {
+    let req
+    try {
+      req = net.request({ url: base() + urlPath, session: session.fromPartition(PARTITION), useSessionCookies: true })
+    } catch { return resolve({ status: 0 }) }
+    req.setHeader('Accept', 'application/json')
+    const timer = setTimeout(() => { try { req.abort() } catch {} resolve({ status: 0 }) }, 8000)
+    req.on('response', (res) => {
+      let body = ''
+      res.on('data', (c) => { body += c })
+      res.on('end', () => { clearTimeout(timer); let data = null; try { data = JSON.parse(body) } catch {} resolve({ status: res.statusCode, data }) })
+      res.on('error', () => { clearTimeout(timer); resolve({ status: 0 }) })
+    })
+    req.on('error', () => { clearTimeout(timer); resolve({ status: 0 }) })
+    req.end()
+  })
+}
+
+function notify(title, body, pathname) {
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title, body, icon: asset('icon.png'), silent: false, urgency: 'critical', timeoutType: 'never' })
+  n.on('click', () => showWin(pathname))
+  n.show()
+}
+
+async function poll() {
+  const r = await fetchJson('/api/requests')
+  if (r.status === 401 || r.status === 403) { state = 'signed-out'; lastCount = 0; seen.clear(); return updateTray() }
+  if (r.status !== 200 || !r.data || !Array.isArray(r.data.items)) { state = 'offline'; return updateTray() }
+  state = 'ok'
+  const items = r.data.items
+  const fresh = items.filter(i => !seen.has(i.id))
+  if (fresh.length === 1) {
+    const i = fresh[0]
+    notify(`Wi-Fi request: ${i.full_name}`, [i.mobile, i.location_code, i.device].filter(Boolean).join(' · ') + '\nClick to approve or decline.', '/requests')
+  } else if (fresh.length > 1) {
+    notify(`${fresh.length} new Wi-Fi requests`, fresh.map(i => `${i.full_name} (${i.location_code})`).join(', '), '/requests')
+  }
+  const now = Date.now()
+  if (!fresh.length && items.length && now - lastRemind > REMIND_MS && items.some(i => i.waiting_seconds > REMIND_MS / 1000)) {
+    notify(`${items.length} guest${items.length === 1 ? '' : 's'} still waiting for Wi-Fi`, items.map(i => i.full_name).join(', '), '/requests')
+    lastRemind = now
+  }
+  if (fresh.length) lastRemind = now
+  if ((fresh.length || items.length > lastCount) && win && !win.isFocused()) win.flashFrame(true)
+  seen = new Set(items.map(i => i.id))
+  lastCount = items.length
+  updateTray()
+}
+
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer)
+  poll()
+  pollTimer = setInterval(poll, POLL_MS)
+}
+
+// ---------- settings (server address) ----------
+function openSettings() {
+  if (settingsWin) { settingsWin.focus(); return }
+  settingsWin = new BrowserWindow({
+    width: 520, height: 300, resizable: false, minimizable: false, maximizable: false, title: 'Server address',
+    icon: asset('icon.png'), parent: win && win.isVisible() ? win : undefined, modal: false,
+    webPreferences: { preload: path.join(__dirname, 'preload-settings.js'), contextIsolation: true, sandbox: true, nodeIntegration: false }
+  })
+  settingsWin.setMenuBarVisibility(false)
+  settingsWin.loadFile(path.join(__dirname, 'settings.html'))
+  settingsWin.on('closed', () => { settingsWin = null })
+}
+ipcMain.handle('settings:get', () => ({ url: cfg.url, defaultUrl: DEFAULT_URL }))
+ipcMain.handle('settings:save', (_e, url) => {
+  let u
+  try { u = new URL(String(url).trim()) } catch { return { ok: false, error: 'Not a valid address.' } }
+  if (u.protocol !== 'https:') return { ok: false, error: 'The address must start with https://' }
+  cfg.url = u.origin; saveCfg()
+  seen.clear(); lastCount = 0
+  if (win) win.loadURL(cfg.url)
+  startPolling()
+  if (settingsWin) settingsWin.close()
+  return { ok: true }
+})
+
+// ---------- Windows shortcuts (Start menu shortcut with the AppUserModelID is needed for notifications) ----------
+function shortcutPaths() {
+  return {
+    start: path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'Guest Wi-Fi Console.lnk'),
+    desktop: path.join(app.getPath('desktop'), 'Guest Wi-Fi Console.lnk')
+  }
+}
+function writeShortcuts(withDesktop) {
+  if (process.platform !== 'win32') return
+  const opts = { target: process.execPath, appUserModelId: APP_ID, icon: process.execPath, iconIndex: 0,
+    description: 'Guest Wi-Fi admin console with Wi-Fi request alerts' }
+  const p = shortcutPaths()
+  try { shell.writeShortcutLink(p.start, fs.existsSync(p.start) ? 'replace' : 'create', opts) } catch {}
+  if (withDesktop) { try { shell.writeShortcutLink(p.desktop, fs.existsSync(p.desktop) ? 'replace' : 'create', opts) } catch {} }
+}
+function removeShortcuts() {
+  const p = shortcutPaths()
+  for (const f of [p.start, p.desktop]) { try { fs.unlinkSync(f) } catch {} }
+}
+
+// ---------- app lifecycle ----------
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => showWin())
+  app.setAppUserModelId(APP_ID)
+  app.whenReady().then(() => {
+    if (process.argv.includes('--uninstall')) {
+      app.setLoginItemSettings({ openAtLogin: false, args: ['--hidden'] })
+      removeShortcuts()
+      app.exit(0)
+      return
+    }
+    if (process.argv.includes('--install')) {
+      writeShortcuts(true)
+      app.setLoginItemSettings({ openAtLogin: true, args: ['--hidden'] })
+    } else {
+      writeShortcuts(false)
+    }
+    cfg = loadCfg()
+    const ses = session.fromPartition(PARTITION)
+    setupCertificates(ses)
+    ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
+    tray = new Tray(nativeImage.createFromPath(asset('tray.png')))
+    tray.on('click', () => showWin())
+    tray.on('double-click', () => showWin())
+    createWindow()
+    updateTray()
+    startPolling()
+  })
+  app.on('before-quit', () => { quitting = true })
+  app.on('window-all-closed', (e) => { e.preventDefault() }) // keep running in the tray
+}

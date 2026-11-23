@@ -1,0 +1,58 @@
+{
+  "name": "bessel-guestwifi-console",
+  "productName": "Guest Wi-Fi Console",
+  "version": "1.0.0",
+  "description": "Desktop app for the Bessel Systems guest Wi-Fi admin console with Wi-Fi request alerts",
+  "main": "main.js",
+  "author": "IRFMW IT",
+  "license": "UNLICENSED",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win zip --x64"
+  },
+  "devDependencies": {
+    "electron": "33.2.1",
+    "electron-builder": "25.1.8",
+    "resedit": "^2.0.3"
+  },
+  "build": {
+    "appId": "com.irfmw.guestwifi.console",
+    "productName": "Guest Wi-Fi Console",
+    "files": [
+      "main.js",
+      "settings.html",
+      "preload-settings.js",
+      "assets/**"
+    ],
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signAndEditExecutable": false
+    },
+    "afterPack": "build/after-pack.js",
+    "artifactName": "GuestWiFiConsole-${version}-win-x64.${ext}",
+    "extraFiles": [
+      {
+        "from": "installer",
+        "to": ".",
+        "filter": [
+          "*.cmd",
+          "*.ps1",
+          "README.txt"
+        ]
+      }
+    ]
+  }
+}

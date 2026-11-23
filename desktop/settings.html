@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Server address</title>
+<style>
+  body { font-family: "Segoe UI", system-ui, sans-serif; margin: 0; padding: 22px 26px; background: #f3f5f8; color: #101828; }
+  h1 { font-size: 17px; margin: 0 0 6px; color: #0b3d5c; }
+  p { font-size: 13px; color: #475467; margin: 0 0 14px; }
+  input { width: 100%; box-sizing: border-box; padding: 9px 10px; font-size: 14px; border: 1px solid #cfd7e0; border-radius: 8px; }
+  .row { display: flex; gap: 8px; margin-top: 16px; justify-content: flex-end; }
+  button { padding: 8px 16px; font-size: 14px; border-radius: 8px; border: 1px solid #cfd7e0; background: #fff; cursor: pointer; }
+  button.primary { background: #0b3d5c; color: #fff; border-color: #0b3d5c; }
+  .err { color: #b42318; font-size: 13px; min-height: 18px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<h1>Guest Wi-Fi server address</h1>
+<p>The admin console address, for example https://wifi-admin.irfmw.com:8444</p>
+<input id="url" spellcheck="false" autocomplete="off">
+<div class="err" id="err"></div>
+<div class="row">
+  <button id="reset">Default</button>
+  <button id="cancel">Cancel</button>
+  <button id="save" class="primary">Save</button>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id)
+  let def = ''
+  window.settings.get().then(s => { $('url').value = s.url; def = s.defaultUrl })
+  $('reset').onclick = () => { $('url').value = def }
+  $('cancel').onclick = () => window.close()
+  $('save').onclick = async () => {
+    const r = await window.settings.save($('url').value)
+    if (!r.ok) $('err').textContent = r.error
+  }
+  $('url').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('save').click() })
+</script>
+</body>
+</html>
