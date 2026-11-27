@@ -1,8 +1,20 @@
-# 18. Guest Wi-Fi Console – Windows desktop app
+# 18. Guest Wi-Fi Console – desktop app (Windows, macOS, Linux)
 
 A desktop app for super admins and reception. It opens the admin console in its own window, stays in the **system tray**, and shows a **Windows notification with sound** when a guest taps "Request access" on the Wi-Fi sign-in page.
 
-Source: `desktop/` (Electron 33). Build output: `GuestWiFiConsole-<version>-win-x64.zip`.
+Source: `desktop/` (Electron 33).
+
+## Downloads (version 1.1.0)
+
+| System | File | Install? |
+|---|---|---|
+| Windows 10/11 – installed | `GuestWiFiConsole-1.1.0-win-x64-setup.zip` → Install.cmd | Per user, no admin. Start-menu shortcut, normal Windows notifications |
+| Windows 10/11 – **portable** | `GuestWiFiConsole-1.1.0-win-x64-portable.zip` | **None.** Extract anywhere (USB too) and run the .exe. Data lives in `data\` next to the exe; alerts are tray notifications |
+| macOS 11+ Apple chip (M1–M4) | `GuestWiFiConsole-1.1.0-mac-arm64.zip` | Portable `.app`. Needs a one-time `xattr` + `codesign` in Terminal (see README-macOS.txt) because it isn't Apple-signed |
+| macOS 11+ Intel | `GuestWiFiConsole-1.1.0-mac-x64.zip` | Same as above |
+| Linux x86-64 | `GuestWiFiConsole-1.1.0-linux-x86_64.AppImage` | Portable single file: `chmod +x`, then run (see README-Linux.txt) |
+
+All versions behave the same: console window, tray or menu-bar icon with the waiting count, alerts for new Wi-Fi requests, and trust-on-first-use for the server certificate.
 
 ## What it does
 
@@ -47,7 +59,11 @@ The admin console only accepts the networks listed in `deploy/nginx/admin-allow.
 ```
 cd desktop
 npm install
-npx electron-builder --win zip --x64
+npx electron-builder --win dir --x64          # then zip win-unpacked twice: setup (with Install.cmd) and portable (+ portable.flag)
+npx electron-builder --linux AppImage --x64
+npx electron-builder --mac zip --x64 --arm64  # unsigned (code signing needs macOS / an Apple certificate)
 ```
+
+Portable mode is switched on by a file named `portable.flag` next to the .exe.
 
 `build/after-pack.js` sets the .exe icon and version info with a pure-JS resource editor, so no Wine is needed. An NSIS `.exe` installer would need Wine (or a build on Windows); the zip + `Install.cmd` is used instead.

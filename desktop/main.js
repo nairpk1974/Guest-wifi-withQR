@@ -1,5 +1,9 @@
-// Guest Wi-Fi Console: desktop wrapper for the admin console with tray icon and Windows notifications
-// when a guest asks for Wi-Fi on the sign-in page ("Wi-Fi requests").
+// Guest Wi-Fi Console: desktop wrapper for the admin console with tray icon and desktop notifications
+// when a guest asks for Wi-Fi on the sign-in page ("Wi-Fi requests"). Runs on Windows, macOS and Linux.
+//
+// Portable mode (Windows): if a file "portable.flag" sits next to the .exe, all settings and the sign-in
+// session are kept in a "data" folder next to the .exe, no shortcuts are created, and alerts use tray
+// balloons (Windows toasts need an installed Start-menu shortcut).
 //
 // Security notes
 // - The console runs as a normal web page: no Node.js access, context isolation and sandbox on.
@@ -29,6 +33,11 @@ let state = 'starting' // starting | ok | signed-out | offline
 let pendingTrust = null
 
 const startHidden = process.argv.includes('--hidden')
+const IS_WIN = process.platform === 'win32'
+const IS_MAC = process.platform === 'darwin'
+const exeDir = path.dirname(process.execPath)
+const PORTABLE = IS_WIN && (fs.existsSync(path.join(exeDir, 'portable.flag')) || !!process.env.PORTABLE_EXECUTABLE_DIR)
+if (PORTABLE) app.setPath('userData', path.join(process.env.PORTABLE_EXECUTABLE_DIR || exeDir, 'data'))
 const asset = (f) => path.join(__dirname, 'assets', f)
 
 // ---------- config ----------
@@ -81,7 +90,7 @@ function createWindow() {
     title: 'Guest Wi-Fi Console', icon: asset('icon.png'), backgroundColor: '#f3f5f8',
     webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false }
   })
-  win.setMenuBarVisibility(false)
+  if (!IS_MAC) win.setMenuBarVisibility(false)
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (sameOrigin(url)) { win.loadURL(url); return { action: 'deny' } }
     if (/^https?:\/\//.test(url)) shell.openExternal(url)
@@ -96,18 +105,20 @@ function createWindow() {
   })
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return
-    if (input.key === 'F5' || (input.control && input.key.toLowerCase() === 'r')) { e.preventDefault(); win.loadURL(win.webContents.getURL().startsWith('data:') ? cfg.url : win.webContents.getURL()) }
-    if (input.control && (input.key === '+' || input.key === '=')) { e.preventDefault(); win.webContents.setZoomLevel(win.webContents.getZoomLevel() + 0.5) }
-    if (input.control && input.key === '-') { e.preventDefault(); win.webContents.setZoomLevel(win.webContents.getZoomLevel() - 0.5) }
-    if (input.control && input.key === '0') { e.preventDefault(); win.webContents.setZoomLevel(0) }
+    if (input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r')) { e.preventDefault(); win.loadURL(win.webContents.getURL().startsWith('data:') ? cfg.url : win.webContents.getURL()) }
+    if ((input.control || input.meta) && (input.key === '+' || input.key === '=')) { e.preventDefault(); win.webContents.setZoomLevel(win.webContents.getZoomLevel() + 0.5) }
+    if ((input.control || input.meta) && input.key === '-') { e.preventDefault(); win.webContents.setZoomLevel(win.webContents.getZoomLevel() - 0.5) }
+    if ((input.control || input.meta) && input.key === '0') { e.preventDefault(); win.webContents.setZoomLevel(0) }
   })
   win.on('focus', () => { win.flashFrame(false) })
   win.on('close', (e) => {
     if (quitting) return
     e.preventDefault()
     win.hide()
-    if (!cfg.trayHintShown && Notification.isSupported()) {
-      new Notification({ title: 'Guest Wi-Fi Console is still running', body: 'It stays in the system tray and alerts you about Wi-Fi requests. Right-click the tray icon to quit.', icon: asset('icon.png'), silent: true }).show()
+    if (!cfg.trayHintShown) {
+      notify('Guest Wi-Fi Console is still running', IS_MAC
+        ? 'It stays in the menu bar and alerts you about Wi-Fi requests. Use the menu-bar icon to quit.'
+        : 'It stays in the system tray and alerts you about Wi-Fi requests. Right-click the tray icon to quit.', null, true)
       cfg.trayHintShown = true; saveCfg()
     }
   })
@@ -138,15 +149,19 @@ function updateTray() {
     : state === 'offline' ? 'Server not reachable'
       : n > 0 ? `${n} guest${n === 1 ? '' : 's'} waiting for Wi-Fi` : 'No one waiting'
   tray.setToolTip(`Guest Wi-Fi Console\n${status}`)
-  tray.setImage(nativeImage.createFromPath(asset(n > 0 ? 'tray-alert.png' : 'tray.png')))
-  if (win) win.setOverlayIcon(n > 0 ? nativeImage.createFromPath(asset('overlay.png')) : null, n > 0 ? `${n} waiting` : '')
+  tray.setImage(trayImage(n > 0))
+  if (win && IS_WIN) win.setOverlayIcon(n > 0 ? nativeImage.createFromPath(asset('overlay.png')) : null, n > 0 ? `${n} waiting` : '')
+  if (IS_MAC && app.dock) app.dock.setBadge(n > 0 ? String(n) : '')
+  if (process.platform === 'linux') app.setBadgeCount(n)
+  if (IS_MAC) tray.setTitle(n > 0 ? ` ${n}` : '')
   const login = app.getLoginItemSettings()
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open console', click: () => showWin() },
     { label: n > 0 ? `Wi-Fi requests (${n} waiting)` : 'Wi-Fi requests', click: () => showWin('/requests') },
     { label: status, enabled: false },
     { type: 'separator' },
-    { label: 'Start with Windows', type: 'checkbox', checked: login.openAtLogin, click: (m) => { app.setLoginItemSettings({ openAtLogin: m.checked, args: ['--hidden'] }); updateTray() } },
+    ...(process.platform === 'linux' ? [] : [{ label: IS_MAC ? 'Open at login' : 'Start with Windows', type: 'checkbox', checked: login.openAtLogin,
+      click: (m) => { app.setLoginItemSettings({ openAtLogin: m.checked, openAsHidden: true, args: ['--hidden'] }); updateTray() } }]),
     { label: 'Server address…', click: openSettings },
     { type: 'separator' },
     { label: 'Quit', click: () => { quitting = true; app.quit() } }
@@ -173,10 +188,22 @@ function fetchJson(urlPath) {
   })
 }
 
-function notify(title, body, pathname) {
+function trayImage(alert) {
+  const img = nativeImage.createFromPath(asset(alert ? 'tray-alert.png' : 'tray.png'))
+  return IS_MAC ? img.resize({ width: 18, height: 18 }) : img
+}
+
+function notify(title, body, pathname, quiet = false) {
+  if (PORTABLE && tray) {
+    // Portable Windows: no Start-menu shortcut/AppUserModelID, so use the tray balloon (shown as a toast).
+    tray.removeAllListeners('balloon-click')
+    tray.once('balloon-click', () => showWin(pathname || undefined))
+    tray.displayBalloon({ title, content: body, icon: nativeImage.createFromPath(asset('icon.png')), noSound: quiet, respectQuietTime: false })
+    return
+  }
   if (!Notification.isSupported()) return
-  const n = new Notification({ title, body, icon: asset('icon.png'), silent: false, urgency: 'critical', timeoutType: 'never' })
-  n.on('click', () => showWin(pathname))
+  const n = new Notification({ title, body, icon: asset('icon.png'), silent: quiet, urgency: 'critical', timeoutType: 'never' })
+  n.on('click', () => showWin(pathname || undefined))
   n.show()
 }
 
@@ -244,7 +271,7 @@ function shortcutPaths() {
   }
 }
 function writeShortcuts(withDesktop) {
-  if (process.platform !== 'win32') return
+  if (!IS_WIN || PORTABLE) return
   const opts = { target: process.execPath, appUserModelId: APP_ID, icon: process.execPath, iconIndex: 0,
     description: 'Guest Wi-Fi admin console with Wi-Fi request alerts' }
   const p = shortcutPaths()
@@ -279,7 +306,14 @@ if (!app.requestSingleInstanceLock()) {
     const ses = session.fromPartition(PARTITION)
     setupCertificates(ses)
     ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
-    tray = new Tray(nativeImage.createFromPath(asset('tray.png')))
+    if (IS_MAC) {
+      Menu.setApplicationMenu(Menu.buildFromTemplate([
+        { role: 'appMenu' }, { role: 'editMenu' },
+        { label: 'View', submenu: [{ role: 'reload' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+        { role: 'windowMenu' }
+      ]))
+    }
+    tray = new Tray(trayImage(false))
     tray.on('click', () => showWin())
     tray.on('double-click', () => showWin())
     createWindow()
@@ -287,5 +321,6 @@ if (!app.requestSingleInstanceLock()) {
     startPolling()
   })
   app.on('before-quit', () => { quitting = true })
+  app.on('activate', () => showWin()) // macOS: click on the Dock icon
   app.on('window-all-closed', (e) => { e.preventDefault() }) // keep running in the tray
 }

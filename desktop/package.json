@@ -1,15 +1,16 @@
 {
   "name": "bessel-guestwifi-console",
   "productName": "Guest Wi-Fi Console",
-  "version": "1.0.0",
-  "description": "Desktop app for the Bessel Systems guest Wi-Fi admin console with Wi-Fi request alerts",
+  "version": "1.1.0",
+  "description": "Desktop app for the guest Wi-Fi admin console with Wi-Fi request alerts",
   "main": "main.js",
   "author": "IRFMW IT",
   "license": "UNLICENSED",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist:win": "electron-builder --win zip --x64"
+    "dist:win": "electron-builder --win zip --x64",
+    "dist:all": "electron-builder --win dir --x64 && electron-builder --linux AppImage --x64 && electron-builder --mac zip --x64 --arm64"
   },
   "devDependencies": {
     "electron": "33.2.1",
@@ -39,20 +40,53 @@
         }
       ],
       "icon": "build/icon.ico",
-      "signAndEditExecutable": false
+      "signAndEditExecutable": false,
+      "extraFiles": [
+        {
+          "from": "installer",
+          "to": ".",
+          "filter": [
+            "*.cmd",
+            "*.ps1",
+            "README.txt"
+          ]
+        }
+      ]
     },
     "afterPack": "build/after-pack.js",
     "artifactName": "GuestWiFiConsole-${version}-win-x64.${ext}",
-    "extraFiles": [
-      {
-        "from": "installer",
-        "to": ".",
-        "filter": [
-          "*.cmd",
-          "*.ps1",
-          "README.txt"
-        ]
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.business",
+      "identity": null,
+      "artifactName": "GuestWiFiConsole-${version}-mac-${arch}.${ext}",
+      "extendInfo": {
+        "LSUIElement": false
       }
-    ]
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "Network",
+      "artifactName": "GuestWiFiConsole-${version}-linux-x86_64.${ext}",
+      "synopsis": "Guest Wi-Fi admin console with request alerts"
+    },
+    "publish": null
   }
 }
