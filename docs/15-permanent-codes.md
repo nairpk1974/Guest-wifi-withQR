@@ -55,3 +55,7 @@ docker compose ps
 ```
 
 The backend applies database migration `0003_permanent_codes` automatically on start. It adds two columns to `guests` and the new table `pass_devices`; no existing data is changed.
+
+## Created from a Wi-Fi request
+
+A Super Administrator can also turn a guest's **Request access** into a permanent code from the **Wi-Fi requests** page (doc 16). The requesting device is signed in immediately, and the code card is shown for the person's other devices.

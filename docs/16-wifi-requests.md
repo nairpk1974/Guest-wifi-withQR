@@ -53,3 +53,14 @@ The device's **hostname** (for example "Anita-iPhone") is not visible to a web p
 ## Deploy
 
 Database migration `0004_self_requests` adds `guests.source`, `request_claim_hash`, `request_ip`, `request_device` and `request_user_agent`. It runs automatically when the backend starts.
+
+## Approve as a permanent code (Super Administrator)
+
+On a request card, a Super Administrator also sees **Permanent** next to 1 / 4 / 8 / 12 h.
+
+1. Click **Permanent**, optionally set **Valid until**, then click **Approve as permanent**.
+2. The requesting device connects automatically, as with a timed approval. The portal remembers it for a year, so it signs in again by itself.
+3. A window shows the person's **code card**. Print it or pass the code on, so they can use it on their other devices (any number of devices).
+4. The code is listed under **Permanent codes**, where you can view, change or revoke it, exactly like a code created by hand.
+
+Reception users only see the timed options. **+ Manual permanent code** at the top of the page opens the normal "New permanent code" form (doc 15).

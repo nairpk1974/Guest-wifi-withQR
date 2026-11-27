@@ -342,7 +342,7 @@ def request_wait(request: Request, db: Session = Depends(get_db)):
         # Send the browser through the firewall again: it lands on /portal with a fresh "magic"
         # and the claim cookie signs it in automatically.
         resp = _render(request, "connect.html", {"trigger": s.captive_trigger_url, "ssid": g.location.ssid})
-        _set_claim(resp, claim)
+        _set_claim(resp, claim, g.pass_kind == "permanent")
         return resp
     ctx.update(state="expired")
     return _render(request, "waiting.html", ctx)

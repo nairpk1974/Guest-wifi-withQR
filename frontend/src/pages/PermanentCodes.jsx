@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, fmt, qs } from '../api'
 import { Alert, Field, Modal, Pager, PassCard, StatusBadge, useMeta } from '../ui'
 import { GuestDetail } from './Visitors'
@@ -71,7 +71,8 @@ export default function PermanentCodes() {
   const [page, setPage] = useState(1)
   const [data, setData] = useState({ items: [], total: 0, page_size: 25 })
   const [err, setErr] = useState('')
-  const [creating, setCreating] = useState(false)
+  const [search, setSearch] = useSearchParams()
+  const [creating, setCreating] = useState(search.get('new') === '1')
 
   const load = useCallback(() => {
     api.get('/api/guests' + qs({ ...applied, kind: 'permanent', page, page_size: 25 })).then(setData).catch(e => setErr(e.message))
@@ -113,7 +114,7 @@ export default function PermanentCodes() {
         </table>
         <Pager page={page} pageSize={data.page_size} total={data.total} onPage={setPage} />
       </div>
-      {creating && <CreateForm meta={meta} onCreated={load} onClose={() => setCreating(false)} />}
+      {creating && meta.locations.length > 0 && <CreateForm meta={meta} onCreated={load} onClose={() => { setCreating(false); if (search.get('new')) setSearch({}) }} />}
       {id && <GuestDetail id={id} onClose={() => nav('/permanent')} onChanged={load} />}
     </div>
   )

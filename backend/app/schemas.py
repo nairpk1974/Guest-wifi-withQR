@@ -101,6 +101,10 @@ class ApproveIn(BaseModel):
     duration_hours: int | None = None
 
 
+class ApprovePermanentIn(BaseModel):
+    valid_until: date | None = None
+
+
 class ReasonIn(BaseModel):
     reason: str = Field(min_length=2, max_length=255)
 

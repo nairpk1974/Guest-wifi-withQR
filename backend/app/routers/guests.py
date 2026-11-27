@@ -16,7 +16,7 @@ from ..config import get_settings
 from ..db import get_db
 from ..models import (AuthEvent, Guest, GuestStatus, Location, PassDevice, PendingDisconnect, RadiusSession, Role,
                       User)
-from ..schemas import ApproveIn, GuestIn, PermanentIn, ReasonIn
+from ..schemas import ApproveIn, ApprovePermanentIn, GuestIn, PermanentIn, ReasonIn
 from ..security import assert_location, audit, current_user, location_scope, require_roles, utcnow
 from ..serialize import guest_out, iso, location_out, pass_available, pass_payload, session_out
 
@@ -270,6 +270,33 @@ def approve(guest_id: str, request: Request, body: ApproveIn | None = Body(defau
     g.decided_at = utcnow()
     ap, _, _ = issue_pass(db, g)
     audit(db, request, user, "guest.approved", "guest", str(g.id), g.location_id)
+    db.commit()
+    return pass_payload(g, ap)
+
+
+@router.post("/guests/{guest_id}/approve-permanent")
+def approve_permanent(guest_id: str, request: Request, body: ApprovePermanentIn | None = Body(default=None),
+                      user: User = Depends(require_roles(Role.super_admin)), db: Session = Depends(get_db)):
+    """Super Administrator approves a pending request (e.g. from the Wi-Fi sign-in page) as a PERMANENT code:
+    any number of devices, valid until revoked or until valid_until. The requesting device connects
+    automatically; the returned code can be given to the person for their other devices."""
+    g = _get_guest(db, guest_id, user)
+    if g.status != GuestStatus.pending:
+        raise HTTPException(409, f"Guest is {g.status.value}, not pending")
+    valid_until = body.valid_until if body else None
+    if valid_until and valid_until < utcnow().astimezone(ZoneInfo(g.location.timezone)).date():
+        raise HTTPException(400, "End date cannot be in the past")
+    g.pass_kind = "permanent"
+    g.valid_until = valid_until
+    g.duration_hours = 0
+    if g.purpose in ("Wi-Fi request from sign-in page", "Visitor"):
+        g.purpose = "Permanent code (approved from Wi-Fi request)" if g.source == "self" else "Permanent code"
+    g.status = GuestStatus.approved
+    g.decided_by_id = user.id
+    g.decided_at = utcnow()
+    ap, _, _ = issue_pass(db, g)
+    audit(db, request, user, "permanent.created", "guest", str(g.id), g.location_id, name=g.full_name,
+          from_request=g.source == "self", valid_until=valid_until.isoformat() if valid_until else None)
     db.commit()
     return pass_payload(g, ap)
 
