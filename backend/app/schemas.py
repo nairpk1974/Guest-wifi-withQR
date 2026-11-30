@@ -137,7 +137,28 @@ class LocationPatch(BaseModel):
     portal_post_hosts: list[str] | None = None
     monitor_host: str | None = Field(default=None, max_length=64)
     api_url: str | None = Field(default=None, max_length=120)
+    omada_site_id: str | None = Field(default=None, max_length=64)
+    omada_web_url: str | None = Field(default=None, max_length=200)
+    firewall_web_url: str | None = Field(default=None, max_length=200)
     enabled: bool | None = None
+
+    @field_validator("omada_web_url", "firewall_web_url")
+    @classmethod
+    def check_web_url(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if not v:
+            return None
+        if not re.match(r"^https://[A-Za-z0-9.\-]+(:[0-9]{1,5})?(/[^\s<>\"]*)?$", v):
+            raise ValueError("Use an https:// address")
+        return v
+
+    @field_validator("omada_site_id")
+    @classmethod
+    def check_site(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if v and not re.match(r"^[A-Za-z0-9_\-]+$", v):
+            raise ValueError("Invalid Omada site id")
+        return v or None
 
     @field_validator("api_url")
     @classmethod

@@ -96,6 +96,73 @@ function setupCertificates(ses) {
   })
 }
 
+// ---------- controller windows (Omada, FortiGate) ----------
+// Opened from the console's "Open Omada" / "Open FortiGate" buttons or the tray menu. They run in their own
+// session (separate cookies) and their self-signed certificates are trusted per host after asking once.
+const TOOL_PARTITION = 'persist:tools'
+const toolWins = new Map()
+let toolTrust = null
+let toolLinks = [] // [{label, url}] from /api/meta
+
+function setupToolCertificates() {
+  session.fromPartition(TOOL_PARTITION).setCertificateVerifyProc((req, callback) => {
+    if (req.verificationResult === 'net::OK') return callback(-3)
+    const fp = req.certificate.fingerprint
+    cfg.toolPins = cfg.toolPins || {}
+    if (cfg.toolPins[req.hostname] === fp) return callback(0)
+    if (!toolTrust) {
+      const changed = !!cfg.toolPins[req.hostname]
+      toolTrust = dialog.showMessageBox(BrowserWindow.getFocusedWindow() || frontWindow(), {
+        type: changed ? 'warning' : 'question', title: changed ? 'Certificate changed' : 'Trust this device?',
+        message: `${req.hostname} uses a ${changed ? 'DIFFERENT' : 'private (self-signed)'} certificate.`,
+        detail: `This is normal for a firewall or Wi-Fi controller on your network. Trust it only if this is your device.\n\nFingerprint:\n${fp}`,
+        buttons: ['Cancel', 'Trust'], defaultId: 1, cancelId: 0, noLink: true
+      }).then(r => { if (r.response === 1) { cfg.toolPins[req.hostname] = fp; saveCfg() } }).finally(() => { toolTrust = null })
+    }
+    toolTrust.then(() => callback(cfg.toolPins[req.hostname] === fp ? 0 : -2))
+  })
+}
+
+function openTool(url) {
+  let key
+  try { key = new URL(url).origin } catch { return }
+  const existing = toolWins.get(key)
+  if (existing && !existing.isDestroyed()) { existing.show(); existing.focus(); return }
+  const w = new BrowserWindow({
+    width: 1300, height: 880, icon: asset('icon.png'), title: key, backgroundColor: '#ffffff',
+    webPreferences: { partition: TOOL_PARTITION, contextIsolation: true, sandbox: true, nodeIntegration: false }
+  })
+  if (!IS_MAC) w.setMenuBarVisibility(false)
+  w.webContents.setWindowOpenHandler(({ url: u }) => {
+    if (/^https?:\/\//.test(u)) { if (u.startsWith(key)) w.loadURL(u); else openTool(u) }
+    return { action: 'deny' }
+  })
+  w.webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && (input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r'))) { e.preventDefault(); w.webContents.reload() }
+  })
+  w.webContents.on('did-fail-load', (_e, code, desc, u, isMain) => {
+    if (!isMain || code === -3) return
+    dialog.showMessageBox(w, { type: 'warning', title: 'Cannot open', message: `Cannot open ${key}`,
+      detail: `${desc}\n\nThis page is only reachable from the office network or VPN. If you cancelled the certificate question, close this window and open it again.` })
+  })
+  w.on('closed', () => toolWins.delete(key))
+  toolWins.set(key, w)
+  w.loadURL(url)
+}
+
+async function loadToolLinks() {
+  const r = await fetchJson('/api/meta')
+  if (r.status !== 200 || !r.data) return
+  const links = []
+  for (const l of r.data.locations || []) {
+    if (l.omada_web_url) links.push({ label: `Omada – ${l.name}`, url: l.omada_web_url })
+    if (l.firewall_web_url) links.push({ label: `FortiGate – ${l.name}`, url: l.firewall_web_url })
+  }
+  const seenUrl = new Set()
+  toolLinks = links.filter(x => !seenUrl.has(x.url) && seenUrl.add(x.url))
+  updateTray()
+}
+
 // ---------- main window ----------
 function createWindow() {
   win = new BrowserWindow({
@@ -107,7 +174,8 @@ function createWindow() {
   if (!IS_MAC) win.setMenuBarVisibility(false)
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (sameOrigin(url)) { win.loadURL(url); return { action: 'deny' } }
-    if (/^https?:\/\//.test(url)) shell.openExternal(url)
+    if (/^https:\/\//.test(url)) openTool(url) // Omada / FortiGate buttons open inside the app
+    else if (/^http:\/\//.test(url)) shell.openExternal(url)
     return { action: 'deny' }
   })
   win.webContents.on('will-navigate', (e, url) => {
@@ -193,6 +261,7 @@ function updateTray() {
     { type: 'separator' },
     ...(process.platform === 'linux' ? [] : [{ label: IS_MAC ? 'Open at login' : 'Start with Windows', type: 'checkbox', checked: login.openAtLogin,
       click: (m) => { app.setLoginItemSettings({ openAtLogin: m.checked, openAsHidden: true, args: ['--hidden'] }); updateTray() } }]),
+    ...(toolLinks.length ? [{ label: 'Controllers', submenu: toolLinks.map(t => ({ label: t.label, click: () => openTool(t.url) })) }] : []),
     { label: 'Server address…', click: openSettings },
     { type: 'separator' },
     { label: 'Reconnect', click: () => { showWin(); retryConnect() } },
@@ -251,6 +320,7 @@ async function poll() {
   }
   if (r.status === 401 || r.status === 403) { state = 'signed-out'; lastCount = 0; seen.clear(); return updateTray() }
   if (r.status !== 200 || !r.data || !Array.isArray(r.data.items)) { state = 'offline'; return updateTray() }
+  if (state !== 'ok' || !toolLinks.length) loadToolLinks().catch(() => {})
   state = 'ok'
   const items = r.data.items
   const fresh = items.filter(i => !seen.has(i.id))
@@ -345,6 +415,7 @@ if (!app.requestSingleInstanceLock()) {
     cfg = loadCfg()
     const ses = session.fromPartition(PARTITION)
     setupCertificates(ses)
+    setupToolCertificates()
     ses.setPermissionRequestHandler((_wc, _perm, cb) => cb(false))
     if (IS_MAC) {
       Menu.setApplicationMenu(Menu.buildFromTemplate([

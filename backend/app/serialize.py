@@ -10,7 +10,7 @@ def iso(dt):
     return dt.isoformat() if dt else None
 
 
-def location_out(loc: Location, full: bool = False) -> dict:
+def location_out(loc: Location, full: bool = False, admin_links: bool = False) -> dict:
     d = {"id": loc.id, "code": loc.code, "name": loc.name, "ssid": loc.ssid, "enabled": loc.enabled}
     if full:
         d.update(nas_shortname=loc.nas_shortname, coa_host=loc.coa_host, coa_port=loc.coa_port,
@@ -18,7 +18,11 @@ def location_out(loc: Location, full: bool = False) -> dict:
                  last_radius_seen_at=iso(loc.last_radius_seen_at), last_ping_ok_at=iso(loc.last_ping_ok_at),
                  last_ping_checked_at=iso(loc.last_ping_checked_at),
                  coa_secret_configured=bool(get_settings().coa_secret_for(loc.code)),
-                 api_url=loc.api_url, api_token_configured=bool(get_settings().api_token_for(loc.code)))
+                 api_url=loc.api_url, api_token_configured=bool(get_settings().api_token_for(loc.code)),
+                 omada_site_id=loc.omada_site_id)
+    d["omada_web_url"] = loc.omada_web_url
+    if full or admin_links:  # firewall admin page: super administrators only
+        d["firewall_web_url"] = loc.firewall_web_url
     return d
 
 

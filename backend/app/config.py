@@ -64,6 +64,12 @@ class Settings(BaseSettings):
     def durations(self) -> list[int]:
         return sorted({int(x) for x in self.allowed_durations_hours.split(",") if x.strip()})
 
+    # Optional Omada Open API (cloud controller, client-credentials app) - docs/20
+    omada_url: str = Field("", alias="OMADA_URL")
+    omada_id: str = Field("", alias="OMADA_ID")
+    omada_client_id: str = Field("", alias="OMADA_CLIENT_ID")
+    omada_client_secret: str = Field("", alias="OMADA_CLIENT_SECRET")
+
     # Optional read-only FortiGate REST API tokens (device MAC / hostname lookup for Wi-Fi requests)
     fgt_api_token_blr: str = Field("", alias="FGT_API_TOKEN_BLR")
     fgt_api_token_hyd: str = Field("", alias="FGT_API_TOKEN_HYD")

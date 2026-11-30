@@ -10,6 +10,7 @@ import Visitors from './pages/Visitors'
 import PermanentCodes from './pages/PermanentCodes'
 import Requests from './pages/Requests'
 import Account from './pages/Account'
+import Network from './pages/Network'
 import Sessions from './pages/Sessions'
 import Reports from './pages/Reports'
 import Users from './pages/Users'
@@ -23,6 +24,7 @@ const NAV = [
   { to: '/register', label: 'Register visitor', roles: ['super_admin', 'reception'] },
   { to: '/visitors', label: 'Visitors & approvals', roles: ['super_admin', 'reception', 'auditor'] },
   { to: '/permanent', label: 'Permanent codes', roles: ['super_admin'] },
+  { to: '/network', label: 'Wi-Fi network', roles: ['super_admin', 'reception', 'auditor'] },
   { to: '/sessions', label: 'Active sessions', roles: ['super_admin', 'reception', 'auditor'] },
   { to: '/reports', label: 'Reports & audit', roles: ['super_admin', 'reception', 'auditor'] },
   { to: '/users', label: 'Administrators', roles: ['super_admin'], section: 'Administration' },
@@ -83,6 +85,7 @@ export default function App() {
             {can('super_admin') && <Route path="/permanent" element={<PermanentCodes />} />}
             {can('super_admin') && <Route path="/permanent/:id" element={<PermanentCodes />} />}
             <Route path="/sessions" element={<Sessions />} />
+            <Route path="/network" element={<Network />} />
             <Route path="/reports" element={<Reports />} />
             {can('super_admin') && <Route path="/users" element={<Users />} />}
             {can('super_admin') && <Route path="/locations" element={<Locations />} />}

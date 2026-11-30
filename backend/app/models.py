@@ -60,6 +60,10 @@ class Location(Base):
     monitor_host: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # FortiGate REST API base URL (e.g. https://192.168.0.1:4434) for the read-only device lookup
     api_url: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    # Omada controller integration (docs/20): site id in the Omada Open API + web links for the app
+    omada_site_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    omada_web_url: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    firewall_web_url: Mapped[str | None] = mapped_column(String(200), nullable=True)
     last_radius_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_ping_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_ping_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -102,6 +106,21 @@ class AdminSession(Base):
     user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     user: Mapped[User] = relationship()
+
+
+class OmadaBlock(Base):
+    """Devices blocked on the guest Wi-Fi through the Omada controller from this app."""
+
+    __tablename__ = "omada_blocks"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    location_id: Mapped[int] = mapped_column(ForeignKey("locations.id"), index=True)
+    mac: Mapped[str] = mapped_column(String(32))
+    label: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    reason: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    blocked_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    blocked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (Index("ix_omada_blocks_loc_mac", "location_id", "mac", unique=True),)
 
 
 class TrustedDevice(Base):

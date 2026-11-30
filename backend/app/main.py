@@ -9,7 +9,7 @@ from sqlalchemy import text
 
 from .config import get_settings
 from .db import SessionLocal
-from .routers import admin, auth, guests, portal, radius, reports
+from .routers import admin, auth, guests, network, portal, radius, reports
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 settings = get_settings()
@@ -22,6 +22,7 @@ app.include_router(auth.router)
 app.include_router(guests.router)
 app.include_router(reports.router)
 app.include_router(admin.router)
+app.include_router(network.router)
 app.include_router(radius.router)
 app.include_router(portal.router)
 app.mount("/static/guest", StaticFiles(directory=str(Path(__file__).parent / "static" / "guest")), name="guest-static")

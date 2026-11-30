@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, fmt, qs } from '../api'
 import { useAuth } from '../auth'
 import { Alert, useMeta } from '../ui'
+import { deviceCommand } from './Network'
 
 export default function Sessions() {
   const { can } = useAuth()
@@ -22,6 +23,14 @@ export default function Sessions() {
     if (!window.confirm(`Disconnect ${s.guest_name || s.username} now? (Use Revoke on the visitor to block re-login.)`)) return
     setErr(''); setMsg('')
     try { const r = await api.post(`/api/sessions/${s.id}/disconnect`); setMsg(`Disconnect: ${r.results.join(', ')}`); load() }
+    catch (ex) { setErr(ex.message) }
+  }
+
+  const atAp = async (s, cmd) => {
+    const loc = meta.locations.find(l => l.code === s.location_code)
+    if (!loc || !s.client_mac) return
+    setErr(''); setMsg('')
+    try { if (await deviceCommand(loc.id, s.client_mac, cmd, s.guest_name)) setMsg(cmd === 'block' ? `${s.client_mac} blocked on the guest Wi-Fi.` : `${s.client_mac} disconnected at the access point.`) }
     catch (ex) { setErr(ex.message) }
   }
 
@@ -51,7 +60,12 @@ export default function Sessions() {
                 <td className="small">{fmt.dt(s.started_at)}</td>
                 <td className="small">{s.stopped_at ? `ended ${fmt.dt(s.stopped_at)}` : fmt.dt(s.last_update_at)}</td>
                 <td>{fmt.bytes(s.output_octets)}</td><td>{fmt.bytes(s.input_octets)}</td>
-                <td>{!s.stopped_at && can('super_admin', 'reception') && <button className="btn danger sm" onClick={() => disconnect(s)}>Disconnect</button>}</td>
+                <td>{!s.stopped_at && can('super_admin', 'reception') && <div className="row">
+                  <button className="btn danger sm" onClick={() => disconnect(s)} title="Firewall sign-out (RADIUS disconnect)">Disconnect</button>
+                  {meta.omada && s.client_mac && <>
+                    <button className="btn ghost sm" onClick={() => atAp(s, 'reconnect')} title="Kick the device off the access point">Kick at AP</button>
+                    <button className="btn ghost sm" onClick={() => atAp(s, 'block')} title="Block this device on the guest Wi-Fi in Omada">Block device</button></>}
+                </div>}</td>
               </tr>
             ))}
           </tbody>

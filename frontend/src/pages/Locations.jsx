@@ -7,6 +7,11 @@ function LocationCard({ loc, onSaved }) {
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
   const [apiMsg, setApiMsg] = useState(null)
+  const [omadaSites, setOmadaSites] = useState(null)
+  const loadSites = async () => {
+    setOmadaSites({ sites: [], message: 'Connecting to Omada…' })
+    try { setOmadaSites(await api.get('/api/network/sites')) } catch (ex) { setOmadaSites({ sites: [], message: ex.message }) }
+  }
   const testApi = async () => {
     setApiMsg({ ok: true, message: 'Testing…' })
     try { setApiMsg(await api.post(`/api/admin/locations/${loc.id}/api-test`)) } catch (ex) { setApiMsg({ ok: false, message: ex.message }) }
@@ -19,6 +24,7 @@ function LocationCard({ loc, onSaved }) {
       await api.patch(`/api/admin/locations/${loc.id}`, {
         name: f.name, ssid: f.ssid, enabled: f.enabled, coa_host: f.coa_host || null, coa_port: Number(f.coa_port) || 3799,
         monitor_host: f.monitor_host || null, api_url: f.api_url || null,
+        omada_site_id: f.omada_site_id || null, omada_web_url: f.omada_web_url || null, firewall_web_url: f.firewall_web_url || null,
         portal_post_hosts: f.portal_post_hosts.split(',').map(s => s.trim()).filter(Boolean),
       })
       setOk('Saved.'); onSaved()
@@ -39,6 +45,20 @@ function LocationCard({ loc, onSaved }) {
         <Field label="Monitor (ping) host"><input value={f.monitor_host || ''} onChange={set('monitor_host')} /></Field>
         <Field label="FortiGate API URL (optional)" hint="Read-only REST API used to show the MAC and device name on Wi-Fi requests, e.g. https://192.168.0.1:4434 (docs 17)">
           <input value={f.api_url || ''} onChange={set('api_url')} placeholder="https://firewall-ip:port" /></Field>
+        <Field label="Omada site" hint={omadaSites ? omadaSites.message : 'Click "Load Omada sites" after the Omada Open API is set in .env (docs 20)'}>
+          <div className="row">
+            <select value={f.omada_site_id || ''} onChange={set('omada_site_id')}>
+              <option value="">— not linked —</option>
+              {(omadaSites?.sites || []).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+              {f.omada_site_id && !(omadaSites?.sites || []).some(s => s.id === f.omada_site_id) && <option value={f.omada_site_id}>{f.omada_site_id}</option>}
+            </select>
+            <button type="button" className="btn ghost sm" onClick={loadSites}>Load Omada sites</button>
+          </div>
+        </Field>
+        <Field label="Omada web address (button in the app)" hint="e.g. https://omada.tplinkcloud.com or https://192.168.2.83:8043">
+          <input value={f.omada_web_url || ''} onChange={set('omada_web_url')} placeholder="https://…" /></Field>
+        <Field label="FortiGate web address (button for super admins)" hint="e.g. https://192.168.0.1:4434">
+          <input value={f.firewall_web_url || ''} onChange={set('firewall_web_url')} placeholder="https://…" /></Field>
         <label className="check"><input type="checkbox" checked={f.enabled} onChange={set('enabled')} /> Location enabled</label>
       </div>
       <ul className="status-list small">

@@ -32,8 +32,10 @@ def meta(user: User = Depends(current_user), db: Session = Depends(get_db)):
     q = select(Location).where(Location.enabled.is_(True)).order_by(Location.id)
     if scope is not None:
         q = q.where(Location.id == scope)
-    return {"locations": [location_out(loc) for loc in db.scalars(q)], "durations": get_settings().durations,
-            "statuses": [s.value for s in GuestStatus]}
+    from .. import omada
+    admin = user.role == Role.super_admin
+    return {"locations": [location_out(loc, admin_links=admin) for loc in db.scalars(q)], "durations": get_settings().durations,
+            "statuses": [s.value for s in GuestStatus], "omada": omada.configured()}
 
 
 def _get_guest(db: Session, guest_id: str, user: User) -> Guest:
