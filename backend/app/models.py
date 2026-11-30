@@ -150,6 +150,8 @@ class Guest(Base):
     # revoked or until valid_until (inclusive, location time zone)
     pass_kind: Mapped[str] = mapped_column(String(16), default="visitor", server_default="visitor", index=True)
     valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # Permanent codes only: valid at every office (location_id is then just the "home" office for display)
+    all_sites: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     # "reception" = registered in the console; "self" = guest asked for access on the Wi-Fi sign-in page
     source: Mapped[str] = mapped_column(String(16), default="reception", server_default="reception")
     # Self requests: hash of the requesting browser's cookie and its IP (to hand over the pass on approval)

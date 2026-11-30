@@ -147,3 +147,5 @@ textarea { resize: vertical; }
 .request-main { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
 .request-actions { display: flex; flex-direction: column; gap: 8px; min-width: 260px; }
 @media (max-width: 640px) { .request-actions { min-width: 0; width: 100%; } }
+.site-list { list-style: none; padding: 0; margin: 8px 0; text-align: left; display: grid; gap: 8px; }
+.site-list li { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }

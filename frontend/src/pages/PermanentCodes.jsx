@@ -16,7 +16,9 @@ function CreateForm({ meta, onCreated, onClose }) {
 
   const submit = async (e) => {
     e.preventDefault(); setErr(''); setBusy(true)
-    const body = { full_name: f.full_name, mobile: f.mobile, location_id: Number(f.location_id) }
+    const all = f.location_id === 'all'
+    const body = { full_name: f.full_name, mobile: f.mobile, all_sites: all,
+      location_id: all ? meta.locations[0].id : Number(f.location_id) }
     for (const k of ['company', 'email', 'department', 'purpose']) if (f[k].trim()) body[k] = f[k].trim()
     if (f.valid_until) body.valid_until = f.valid_until
     try { const g = await api.post('/api/permanent-codes', body); setPass(g.pass); onCreated() } catch (ex) { setErr(ex.message) }
@@ -41,6 +43,7 @@ function CreateForm({ meta, onCreated, onClose }) {
           <Field label="Office *">
             <select required value={f.location_id} onChange={set('location_id')}>
               {meta.locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+              {meta.locations.length > 1 && <option value="all">All offices ({meta.locations.map(l => l.code).join(' + ')})</option>}
             </select>
           </Field>
           <Field label="Valid until" hint="Leave empty: valid until you revoke it">
@@ -103,7 +106,7 @@ export default function PermanentCodes() {
             {data.items.map(g => (
               <tr key={g.id} className="click" onClick={() => nav(`/permanent/${g.id}`)}>
                 <td><b>{g.full_name}</b><div className="muted small">{[g.company, g.department].filter(v => v && v !== '-').join(' · ')}</div></td>
-                <td>{g.mobile}</td><td>{g.location_code}</td>
+                <td>{g.mobile}</td><td>{g.all_sites ? <span className="badge info">All offices</span> : g.location_code}</td>
                 <td>{g.valid_until ? fmt.date(g.valid_until) : <span className="muted">until revoked</span>}</td>
                 <td className="small">{g.access_started_at ? fmt.dt(g.access_started_at) : <span className="muted">not used</span>}</td>
                 <td><StatusBadge status={g.status} /></td>

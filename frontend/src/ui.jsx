@@ -59,11 +59,18 @@ export function PassCard({ pass }) {
       <div className="pass-head"><Logo size={30} /><div><b>Bessel Systems</b><span>{pass.pass_kind === 'permanent' ? 'Wi-Fi access code' : 'Guest Wi-Fi pass'}</span></div></div>
       <div className="pass-name">{pass.guest_name}<small>{pass.company}</small></div>
       <div className="pass-grid">
-        <div>
-          <div className="step">1 · Join Wi-Fi</div>
-          <img src={pass.wifi_qr_svg} alt={`Wi-Fi QR for ${pass.ssid}`} />
-          <div className="mono">{pass.ssid}</div>
-        </div>
+        {pass.all_sites ? (
+          <div>
+            <div className="step">1 · Join the guest Wi-Fi at any office</div>
+            <ul className="site-list">{(pass.sites || []).map(s => <li key={s.code}><b>{s.name}</b><div className="mono">{s.ssid}</div></li>)}</ul>
+          </div>
+        ) : (
+          <div>
+            <div className="step">1 · Join Wi-Fi</div>
+            <img src={pass.wifi_qr_svg} alt={`Wi-Fi QR for ${pass.ssid}`} />
+            <div className="mono">{pass.ssid}</div>
+          </div>
+        )}
         <div>
           <div className="step">2 · Scan to connect</div>
           <img src={pass.qr_svg} alt="Access QR code" />
@@ -73,7 +80,7 @@ export function PassCard({ pass }) {
       </div>
       {pass.pass_kind === 'permanent' ? (
         <ul className="pass-meta">
-          <li>{pass.location} · <b>permanent Wi-Fi code</b></li>
+          <li>{pass.location} · <b>permanent Wi-Fi code</b>{pass.all_sites ? ' · valid at every office' : ''}</li>
           <li>Valid {pass.valid_until ? <>until <b>{new Date(pass.valid_until).toLocaleDateString('en-IN', { dateStyle: 'medium' })}</b></> : <b>until withdrawn</b>}</li>
           <li>Works on all your devices. Enter the code once on each device.</li>
           <li>Issued to you personally. Do not share.</li>

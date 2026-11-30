@@ -47,7 +47,7 @@ def guest_out(g: Guest) -> dict:
             "redeemed_at": iso(ap.redeemed_at) if ap else None, "anonymized": g.anonymized,
             "pass_kind": g.pass_kind, "valid_until": g.valid_until.isoformat() if g.valid_until else None,
             "source": g.source, "request_device": g.request_device, "request_ip": g.request_ip,
-            "request_mac": g.request_mac, "request_hostname": g.request_hostname}
+            "request_mac": g.request_mac, "request_hostname": g.request_hostname, "all_sites": g.all_sites}
 
 
 def session_out(rs: RadiusSession, g: Guest | None, loc_code: str | None) -> dict:
@@ -64,12 +64,22 @@ def _qr(data: str) -> str:
     return segno.make(data, error="m").svg_data_uri(scale=6, border=2)
 
 
+def _all_sites(g: Guest) -> list[Location]:
+    from sqlalchemy import select
+    from sqlalchemy.orm import object_session
+    db = object_session(g)
+    return list(db.scalars(select(Location).where(Location.enabled.is_(True)).order_by(Location.id))) if db else [g.location]
+
+
 def pass_payload(g: Guest, ap: AccessPass) -> dict:
     token, code = pass_secrets(ap)
     url = f"{get_settings().guest_base_url.rstrip('/')}/q/{token}"
     wifi = helpers.make_wifi(ssid=g.location.ssid, password=None, security="nopass", hidden=False)
-    return {"guest_id": str(g.id), "guest_name": g.full_name, "company": g.company, "location": g.location.name,
-            "ssid": g.location.ssid, "access_url": url, "access_code": f"{code[:4]}-{code[4:]}",
+    sites = _all_sites(g) if g.all_sites else [g.location]
+    return {"guest_id": str(g.id), "guest_name": g.full_name, "company": g.company,
+            "location": "All offices (" + ", ".join(l.code for l in sites) + ")" if g.all_sites else g.location.name,
+            "ssid": " / ".join(l.ssid for l in sites), "all_sites": g.all_sites,
+            "sites": [{"code": l.code, "name": l.name, "ssid": l.ssid} for l in sites], "access_url": url, "access_code": f"{code[:4]}-{code[4:]}",
             "qr_svg": _qr(url), "wifi_qr_svg": wifi.svg_data_uri(scale=6, border=2),
             "duration_hours": g.duration_hours, "visit_date": g.visit_date.isoformat(),
             "redeem_before": iso(ap.redeem_before), "redeemed": ap.redeemed_at is not None,

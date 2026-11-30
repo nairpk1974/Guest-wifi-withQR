@@ -59,3 +59,18 @@ The backend applies database migration `0003_permanent_codes` automatically on s
 ## Created from a Wi-Fi request
 
 A Super Administrator can also turn a guest's **Request access** into a permanent code from the **Wi-Fi requests** page (doc 16). The requesting device is signed in immediately, and the code card is shown for the person's other devices.
+
+## Valid at all offices
+
+For a person who works at both Bangalore and Hyderabad, a Super Administrator can make the code valid at **every office**:
+
+- **Permanent codes → + New permanent code → Office: "All offices (BLR + HYD)"**, or
+- **Wi-Fi requests → Permanent → tick "Valid at all offices" → Approve as permanent.**
+
+The same code then works on BESSEL-GUEST-BLR and BESSEL-GUEST-HYD (any number of the person's devices). The code card lists both networks.
+
+- **Revoke / Change code** disconnects the person's devices at whichever office they are online (a disconnect is sent to each firewall).
+- The person's sessions show the office they were actually used at.
+- The record keeps the office it was created at, for lists and reception visibility. Reception at that office can see and revoke it; only a Super Administrator can create one.
+
+Database migration `0007_all_sites_codes` adds `guests.all_sites`.

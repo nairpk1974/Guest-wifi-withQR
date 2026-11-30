@@ -188,14 +188,21 @@ def queue_disconnects(db: Session, guest: Guest) -> int:
     open_sessions = db.scalars(select(RadiusSession).where(RadiusSession.guest_id == guest.id,
                                                            RadiusSession.stopped_at.is_(None))).all()
     for rs in open_sessions:
-        db.add(PendingDisconnect(location_id=guest.location_id, username=rs.username,
+        # send the disconnect to the firewall the session is on (all-office codes can be online at any site)
+        db.add(PendingDisconnect(location_id=rs.location_id or guest.location_id, username=rs.username,
                                  acct_session_id=rs.acct_session_id, client_ip=rs.client_ip))
         n += 1
     if n == 0:
+        if guest.all_sites:
+            from .models import Location
+            site_ids = [l.id for l in db.scalars(select(Location).where(Location.enabled.is_(True)))]
+        else:
+            site_ids = [guest.location_id]
         for p in guest.passes:
             if p.radius_username and p.access_started_at:
-                db.add(PendingDisconnect(location_id=guest.location_id, username=p.radius_username))
-                n += 1
+                for sid in site_ids:
+                    db.add(PendingDisconnect(location_id=sid, username=p.radius_username))
+                    n += 1
     return n
 
 

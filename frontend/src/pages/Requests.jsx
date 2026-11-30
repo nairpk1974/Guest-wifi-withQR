@@ -12,6 +12,7 @@ const PERM = 'permanent'
 function RequestRow({ r, durations, onDone, canPermanent, onIssued }) {
   const [hours, setHours] = useState(durations.includes(DEFAULT_HOURS) ? DEFAULT_HOURS : durations[0])
   const [until, setUntil] = useState('')
+  const [allSites, setAllSites] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
@@ -22,7 +23,8 @@ function RequestRow({ r, durations, onDone, canPermanent, onIssued }) {
   const approve = () => {
     if (hours === PERM) {
       if (!window.confirm(`Give ${r.full_name} a PERMANENT Wi-Fi code?\n\nIt works on any number of their devices ${until ? `until ${until}` : 'until you revoke it'}. This device connects now; you will see the code to give them for other devices.`)) return
-      return act(async () => onIssued(await api.post(`/api/guests/${r.id}/approve-permanent`, until ? { valid_until: until } : {})))
+      return act(async () => onIssued(await api.post(`/api/guests/${r.id}/approve-permanent`,
+        { all_sites: allSites, ...(until ? { valid_until: until } : {}) })))
     }
     return act(() => api.post(`/api/guests/${r.id}/approve`, { duration_hours: hours }))
   }
@@ -50,7 +52,10 @@ function RequestRow({ r, durations, onDone, canPermanent, onIssued }) {
             {canPermanent && <button type="button" className={hours === PERM ? 'on' : ''} onClick={() => setHours(PERM)} disabled={busy} title="Permanent code: any number of devices, until revoked">Permanent</button>}
           </div>
           {hours === PERM && (
-            <label className="small muted">Valid until (optional) <input type="date" min={today()} value={until} onChange={e => setUntil(e.target.value)} disabled={busy} /></label>
+            <>
+              <label className="small muted">Valid until (optional) <input type="date" min={today()} value={until} onChange={e => setUntil(e.target.value)} disabled={busy} /></label>
+              <label className="small"><input type="checkbox" checked={allSites} onChange={e => setAllSites(e.target.checked)} disabled={busy} /> Valid at all offices</label>
+            </>
           )}
           <div className="row">
             <button className="btn primary" onClick={approve} disabled={busy}>{hours === PERM ? 'Approve as permanent' : `Approve ${hours} h`}</button>

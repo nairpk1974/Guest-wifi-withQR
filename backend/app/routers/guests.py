@@ -162,13 +162,14 @@ def create_permanent(body: PermanentIn, request: Request, user: User = Depends(r
     g = Guest(full_name=body.full_name, mobile=body.mobile, email=body.email, company=body.company or "-",
               host_person="-", department=body.department or "-", purpose=body.purpose or "Permanent Wi-Fi code",
               location_id=loc.id, visit_date=today, duration_hours=0, status=GuestStatus.approved,
-              pass_kind="permanent", valid_until=body.valid_until, created_by_id=user.id, decided_by_id=user.id,
+              pass_kind="permanent", valid_until=body.valid_until, all_sites=body.all_sites,
+              created_by_id=user.id, decided_by_id=user.id,
               decided_at=now)
     db.add(g)
     db.flush()
     ap, _, _ = issue_pass(db, g)
     audit(db, request, user, "permanent.created", "guest", str(g.id), g.location_id, name=g.full_name,
-          valid_until=body.valid_until.isoformat() if body.valid_until else None)
+          all_sites=body.all_sites, valid_until=body.valid_until.isoformat() if body.valid_until else None)
     db.commit()
     db.refresh(g)
     return {**guest_out(g), "pass": pass_payload(g, ap)}
@@ -181,7 +182,8 @@ def get_guest(guest_id: str, user: User = Depends(require_roles(*ANY)), db: Sess
                           .order_by(RadiusSession.started_at.desc())).all()
     events = db.scalars(select(AuthEvent).where(AuthEvent.guest_id == g.id).order_by(AuthEvent.ts.desc()).limit(50))
     out = guest_out(g)
-    out["sessions"] = [session_out(s, g, g.location.code) for s in sessions]
+    codes = {l.id: l.code for l in db.scalars(select(Location))}
+    out["sessions"] = [session_out(s, g, codes.get(s.location_id, g.location.code)) for s in sessions]
     out["auth_events"] = [{"ts": iso(e.ts), "source": e.source, "result": e.result, "reason": e.reason,
                            "client_ip": e.client_ip} for e in events]
     out["pass_available"] = pass_available(g) is not None
@@ -288,6 +290,7 @@ def approve_permanent(guest_id: str, request: Request, body: ApprovePermanentIn 
         raise HTTPException(400, "End date cannot be in the past")
     g.pass_kind = "permanent"
     g.valid_until = valid_until
+    g.all_sites = bool(body and body.all_sites)
     g.duration_hours = 0
     if g.purpose in ("Wi-Fi request from sign-in page", "Visitor"):
         g.purpose = "Permanent code (approved from Wi-Fi request)" if g.source == "self" else "Permanent code"
@@ -316,6 +319,16 @@ def reject(guest_id: str, body: ReasonIn, request: Request, user: User = Depends
     return guest_out(g)
 
 
+def _flush_all_disconnects(db: Session) -> list[str]:
+    """Flush queued disconnects for every office that has any (all-office codes may be online anywhere)."""
+    db.flush()
+    loc_ids = {pd.location_id for pd in db.scalars(select(PendingDisconnect).where(PendingDisconnect.done.is_(False)))}
+    results = []
+    for lid in sorted(loc_ids):
+        results += _flush_disconnects(db, db.get(Location, lid))
+    return results
+
+
 def _flush_disconnects(db: Session, loc: Location) -> list[str]:
     """Try queued disconnects for this site immediately; leftovers are retried by the worker."""
     results = []
@@ -341,7 +354,7 @@ def revoke_guest(guest_id: str, body: ReasonIn, request: Request, user: User = D
         raise HTTPException(409, f"Guest is {g.status.value}; only approved/active access can be revoked")
     queued = revoke(db, g, user.id, body.reason)
     db.flush()
-    results = _flush_disconnects(db, g.location) if queued else []
+    results = _flush_all_disconnects(db) if queued else []
     audit(db, request, user, "guest.revoked", "guest", str(g.id), g.location_id, reason=body.reason,
           disconnects=results)
     db.commit()
@@ -364,7 +377,7 @@ def reissue(guest_id: str, request: Request, user: User = Depends(require_roles(
         ap, _, _ = issue_pass(db, g)
         g.status = GuestStatus.approved
         db.flush()
-        results = _flush_disconnects(db, g.location) if queued else []
+        results = _flush_all_disconnects(db) if queued else []
         audit(db, request, user, "permanent.code_changed", "guest", str(g.id), g.location_id, disconnects=results)
         db.commit()
         return pass_payload(g, ap)
@@ -414,7 +427,7 @@ def email_pass(guest_id: str, request: Request, user: User = Depends(require_rol
     if permanent:
         until = g.valid_until.strftime("%d %b %Y") if g.valid_until else "until it is withdrawn"
         msg.set_content(
-            f"Hello {g.full_name},\n\nYour personal Wi-Fi code for {g.location.name}:\n\n"
+            f"Hello {g.full_name},\n\nYour personal Wi-Fi code for {p['location']}:\n\n"
             f"    {p['access_code']}\n\n1. Connect your device to the Wi-Fi network: {p['ssid']}\n"
             "2. Open any website; on the sign-in page enter the code above and tap Connect.\n\n"
             f"The code is valid {('until ' + until) if g.valid_until else until} and works on all your devices.\n"

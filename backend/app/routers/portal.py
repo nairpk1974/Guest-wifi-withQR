@@ -106,7 +106,7 @@ def _autosubmit(request: Request, db: Session, ap: AccessPass, claim: str, usern
     if not checked:
         return _error(request, "This sign-in page was not opened from the Bessel Systems guest network.")
     loc, origin = checked
-    if loc.id != ap.guest.location_id:
+    if loc.id != ap.guest.location_id and not ap.guest.all_sites:
         return _error(request, f"This pass is valid at {ap.guest.location.name} only.", 403)
     redirect_after = f"{get_settings().guest_base_url.rstrip('/')}/portal/status"
     resp = _render(request, "autosubmit.html", {"post": post, "magic": magic, "username": username,
@@ -128,7 +128,8 @@ def qr_landing(token: str, request: Request, db: Session = Depends(get_db)):
         return _error(request, e.message, 403)
     terms, privacy = portal_texts(db)
     return _render(request, "landing.html", {"first_name": ap.guest.full_name.split()[0], "ssid": ap.guest.location.ssid,
-                                             "location": ap.guest.location.name, "hours": ap.guest.duration_hours,
+                                             "location": "all our offices" if ap.guest.all_sites else ap.guest.location.name,
+                                             "hours": ap.guest.duration_hours,
                                              "permanent": ap.guest.pass_kind == "permanent",
                                              "token": token, "already": ap.redeemed_at is not None},
                    csrf=new_token(16))

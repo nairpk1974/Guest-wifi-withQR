@@ -66,7 +66,7 @@ export function GuestDetail({ id, onClose, onChanged }) {
           {g.pass_kind === 'permanent' ? (
             <dl className="kv">
               <dt>Type</dt><dd>Permanent code · any number of devices</dd>
-              <dt>Location</dt><dd>{g.location_code}</dd>
+              <dt>Location</dt><dd>{g.all_sites ? `All offices (created at ${g.location_code})` : g.location_code}</dd>
               <dt>Department</dt><dd>{g.department}</dd>
               <dt>Note</dt><dd>{g.purpose}</dd>
               <dt>Valid until</dt><dd>{g.valid_until ? fmt.date(g.valid_until) : 'Until revoked'}</dd>

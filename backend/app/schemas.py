@@ -92,6 +92,7 @@ class PermanentIn(BaseModel):
     purpose: str | None = Field(default=None, max_length=255)
     location_id: int
     valid_until: date | None = None
+    all_sites: bool = False  # valid at every office
 
     _clean_name = field_validator("full_name")(GuestIn.clean_name.__func__)
     _clean_opt = field_validator("company", "department", "purpose")(GuestIn.clean_optional.__func__)
@@ -105,6 +106,7 @@ class ApproveIn(BaseModel):
 
 class ApprovePermanentIn(BaseModel):
     valid_until: date | None = None
+    all_sites: bool = False
 
 
 class ReasonIn(BaseModel):

@@ -89,7 +89,7 @@ async def authenticate(request: Request, db: Session = Depends(get_db)):
     if not ap or not ap.radius_password_hash or not consteq(sha256(password), ap.radius_password_hash):
         return _reject(db, "bad_credentials", a, loc, ap, "Invalid credentials")
     g = ap.guest
-    if g.location_id != loc.id:
+    if g.location_id != loc.id and not g.all_sites:
         return _reject(db, "wrong_location", a, loc, ap, "Pass not valid at this office")
     try:
         check_pass_usable(ap)
