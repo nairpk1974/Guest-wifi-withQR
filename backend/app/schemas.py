@@ -19,11 +19,13 @@ def _clean(v: str) -> str:
 class LoginIn(BaseModel):
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
+    remember: bool = False
 
 
 class MfaIn(BaseModel):
     ticket: str = Field(min_length=10, max_length=100)
     code: str = Field(min_length=6, max_length=8)
+    remember: bool = False
 
 
 class CodeIn(BaseModel):

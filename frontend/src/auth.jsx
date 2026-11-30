@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
-import { api, setCsrf, setUnauthorizedHandler } from './api'
+import { api, resumeSession, setCsrf, setUnauthorizedHandler } from './api'
 
 const AuthCtx = createContext(null)
 
@@ -8,7 +8,11 @@ export function AuthProvider({ children }) {
 
   const refresh = useCallback(async () => {
     try {
-      const me = await api.get('/api/auth/me')
+      let me
+      try { me = await api.get('/api/auth/me') } catch (ex) {
+        if (ex.status !== 401 || !(await resumeSession())) throw ex
+        me = await api.get('/api/auth/me')
+      }
       setCsrf(me.csrf_token)
       setState({ loading: false, user: me.user, stage: me.stage, needs: me.needs })
     } catch {

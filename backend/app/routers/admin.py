@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..models import AdminSession, Location, Role, Setting, User
 from ..schemas import LocationPatch, SettingsIn, UserIn, UserPatch
-from ..security import audit, hash_password, require_roles
+from ..security import audit, forget_trusted_devices, hash_password, require_roles
 from ..serialize import location_out, user_out
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
@@ -91,6 +91,7 @@ def update_user(user_id: int, body: UserPatch, request: Request, user: User = De
     if data.get("is_active") is False or "role" in data or "location_id" in data:
         for s in db.scalars(select(AdminSession).where(AdminSession.user_id == u.id)):
             db.delete(s)  # force re-login with new privileges
+        forget_trusted_devices(db, u.id)
     audit(db, request, user, "user.updated", "user", str(u.id), changes={k: str(v) for k, v in data.items()})
     db.commit()
     return user_out(u)
@@ -108,9 +109,24 @@ def reset_password(user_id: int, request: Request, user: User = Depends(SUPER), 
     u.locked_until = None
     for s in db.scalars(select(AdminSession).where(AdminSession.user_id == u.id)):
         db.delete(s)
+    forget_trusted_devices(db, u.id)
     audit(db, request, user, "user.password_reset", "user", str(u.id))
     db.commit()
     return {"temporary_password": temp}
+
+
+@router.post("/users/{user_id}/forget-devices")
+def forget_user_devices(user_id: int, request: Request, user: User = Depends(SUPER), db: Session = Depends(get_db)):
+    """Sign a user out everywhere: end sessions and forget every remembered PC."""
+    u = db.get(User, user_id)
+    if not u:
+        raise HTTPException(404, "User not found")
+    for s in db.scalars(select(AdminSession).where(AdminSession.user_id == u.id)):
+        db.delete(s)
+    n = forget_trusted_devices(db, u.id)
+    audit(db, request, user, "user.devices_forgotten", "user", str(u.id), devices=n)
+    db.commit()
+    return {"forgotten": n}
 
 
 @router.post("/users/{user_id}/reset-mfa")
@@ -122,6 +138,7 @@ def reset_mfa(user_id: int, request: Request, user: User = Depends(SUPER), db: S
     u.mfa_secret_enc = None
     for s in db.scalars(select(AdminSession).where(AdminSession.user_id == u.id)):
         db.delete(s)
+    forget_trusted_devices(db, u.id)
     audit(db, request, user, "user.mfa_reset", "user", str(u.id))
     db.commit()
     return user_out(u)

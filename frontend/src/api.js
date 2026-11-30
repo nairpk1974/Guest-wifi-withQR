@@ -9,13 +9,26 @@ export class ApiError extends Error {
   constructor(status, message, errors) { super(message); this.status = status; this.errors = errors }
 }
 
-async function request(method, url, body, { raw = false } = {}) {
+// "Remember this PC": when the session has expired, silently start a new one from the remembered-PC cookie.
+let resuming = null
+export function resumeSession() {
+  if (!resuming) {
+    resuming = fetch('/api/auth/resume', { method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(async (r) => { if (!r.ok) return false; const j = await r.json(); csrfToken = j.csrf_token || ''; return j.stage === 'full' })
+      .catch(() => false)
+      .finally(() => { setTimeout(() => { resuming = null }, 0) })
+  }
+  return resuming
+}
+
+async function request(method, url, body, { raw = false, retried = false } = {}) {
   const headers = { Accept: 'application/json' }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
   if (method !== 'GET') headers['X-CSRF-Token'] = csrfToken
   const res = await fetch(url, { method, headers, credentials: 'same-origin',
     body: body !== undefined ? JSON.stringify(body) : undefined })
-  if (res.status === 401 && !url.startsWith('/api/auth/login') && !url.startsWith('/api/auth/mfa')) {
+  if (res.status === 401 && !url.startsWith('/api/auth/')) {
+    if (!retried && await resumeSession()) return request(method, url, body, { raw, retried: true })
     onUnauthorized()
   }
   if (!res.ok) {
@@ -34,6 +47,7 @@ export const api = {
   post: (u, b = {}) => request('POST', u, b),
   patch: (u, b) => request('PATCH', u, b),
   put: (u, b) => request('PUT', u, b),
+  del: (u) => request('DELETE', u),
   raw: (u) => request('GET', u, undefined, { raw: true }),
 }
 

@@ -13,6 +13,7 @@ from .coa import send_disconnect
 from .config import get_settings
 from .db import SessionLocal
 from .models import (AccessPass, AdminSession, AuditLog, AuthEvent, Guest, GuestStatus, Location, MfaTicket,
+                     TrustedDevice,
                      PendingDisconnect, RadiusSession, WorkerHeartbeat)
 from .security import utcnow
 
@@ -123,6 +124,7 @@ def retention(db) -> None:
     db.execute(delete(RadiusSession).where(RadiusSession.started_at < log_cutoff))
     db.execute(delete(PendingDisconnect).where(PendingDisconnect.created_at < now - timedelta(days=7)))
     db.execute(delete(AdminSession).where(AdminSession.expires_at < now))
+    db.execute(delete(TrustedDevice).where(TrustedDevice.expires_at < now))
     db.execute(delete(MfaTicket).where(MfaTicket.expires_at < now))
     db.commit()
 

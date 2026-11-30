@@ -81,6 +81,7 @@ export default function Users() {
                 <button className="btn ghost sm" onClick={() => setEdit({ isNew: false, user: u })}>Edit</button>
                 <button className="btn ghost sm" onClick={() => action(u, 'reset-password', `Reset password for ${u.username}? A temporary password will be shown once.`)}>Reset password</button>
                 {u.mfa_enabled && <button className="btn ghost sm" onClick={() => action(u, 'reset-mfa', `Reset MFA for ${u.username}?`)}>Reset MFA</button>}
+                <button className="btn ghost sm" onClick={() => action(u, 'forget-devices', `Sign ${u.username} out everywhere and forget all remembered PCs?`)}>Sign out everywhere</button>
                 {u.locked_until && <button className="btn ghost sm" onClick={() => action(u, 'unlock')}>Unlock</button>}
                 {u.id !== me.id && <button className={`btn sm ${u.is_active ? 'danger' : 'ghost'}`} onClick={() => toggle(u)}>{u.is_active ? 'Disable' : 'Enable'}</button>}
               </td>

@@ -4,15 +4,15 @@ A desktop app for super admins and reception. It opens the admin console in its 
 
 Source: `desktop/` (Electron 33).
 
-## Downloads (version 1.1.0)
+## Downloads (version 1.2.0)
 
 | System | File | Install? |
 |---|---|---|
-| Windows 10/11 – installed | `GuestWiFiConsole-1.1.0-win-x64-setup.zip` → Install.cmd | Per user, no admin. Start-menu shortcut, normal Windows notifications |
-| Windows 10/11 – **portable** | `GuestWiFiConsole-1.1.0-win-x64-portable.zip` | **None.** Extract anywhere (USB too) and run the .exe. Data lives in `data\` next to the exe; alerts are tray notifications |
-| macOS 11+ Apple chip (M1–M4) | `GuestWiFiConsole-1.1.0-mac-arm64.zip` | Portable `.app`. Needs a one-time `xattr` + `codesign` in Terminal (see README-macOS.txt) because it isn't Apple-signed |
-| macOS 11+ Intel | `GuestWiFiConsole-1.1.0-mac-x64.zip` | Same as above |
-| Linux x86-64 | `GuestWiFiConsole-1.1.0-linux-x86_64.AppImage` | Portable single file: `chmod +x`, then run (see README-Linux.txt) |
+| Windows 10/11 – installed | `GuestWiFiConsole-1.2.0-win-x64-setup.zip` → Install.cmd | Per user, no admin. Start-menu shortcut, normal Windows notifications |
+| Windows 10/11 – **portable** | `GuestWiFiConsole-1.2.0-win-x64-portable.zip` | **None.** Extract anywhere (USB too) and run the .exe. Data lives in `data\` next to the exe; alerts are tray notifications |
+| macOS 11+ Apple chip (M1–M4) | `GuestWiFiConsole-1.2.0-mac-arm64.zip` | Portable `.app`. Needs a one-time `xattr` + `codesign` in Terminal (see README-macOS.txt) because it isn't Apple-signed |
+| macOS 11+ Intel | `GuestWiFiConsole-1.2.0-mac-x64.zip` | Same as above |
+| Linux x86-64 | `GuestWiFiConsole-1.2.0-linux-x86_64.AppImage` | Portable single file: `chmod +x`, then run (see README-Linux.txt) |
 
 All versions behave the same: console window, tray or menu-bar icon with the waiting count, alerts for new Wi-Fi requests, and trust-on-first-use for the server certificate.
 
@@ -67,3 +67,10 @@ npx electron-builder --mac zip --x64 --arm64  # unsigned (code signing needs mac
 Portable mode is switched on by a file named `portable.flag` next to the .exe.
 
 `build/after-pack.js` sets the .exe icon and version info with a pure-JS resource editor, so no Wine is needed. An NSIS `.exe` installer would need Wine (or a build on Windows); the zip + `Install.cmd` is used instead.
+
+## 1.2.0 changes
+
+- **Stay signed in.** Tick **Remember this PC for 30 days** on the sign-in page. The app (and the browser) then signs you in automatically: no password or authenticator code for up to 30 days, as long as the PC is used at least once a week. Request alerts keep working after the 30-minute idle timeout. See doc 19.
+- **Trust prompt:** it now always appears in front of the window. If it is cancelled, the page explains this and offers **Try again** (the app restarts and asks again), **Forget saved certificate**, **Server address…** and **Quit app**.
+- **Quit:** Ctrl+Q (Cmd+Q on Mac), tray menu → Quit, or the button on the error page. Closing the window still only hides it to the tray. Tray menu → **Reconnect** reloads.
+- **Force-close on Windows:** `taskkill /F /IM "Guest Wi-Fi Console.exe" /T`

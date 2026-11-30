@@ -16,6 +16,7 @@ from .db import get_db
 from .models import AdminSession, AuditLog, Role, User
 
 SESSION_COOKIE = "bgw_admin"
+TRUST_COOKIE = "bgw_trust"
 _ph = PasswordHasher()  # argon2id defaults (RFC 9106 recommended params)
 
 # Characters for human-typed access codes: no 0/O/1/I/L to avoid confusion.
@@ -103,6 +104,22 @@ def audit(db: Session, request: Request | None, user: User | None, action: str, 
     db.add(AuditLog(user_id=user.id if user else None, username=user.username if user else None, action=action,
                     entity_type=entity_type, entity_id=entity_id, location_id=location_id,
                     ip=client_ip(request) if request else None, details=details))
+
+
+def iso_or_none(dt):
+    return dt.isoformat() if dt else None
+
+
+def forget_trusted_devices(db: Session, user_id: int, keep_hash: str | None = None) -> int:
+    """Revoke 'Remember this PC' for a user (password reset/change, MFA reset, deactivation)."""
+    from .models import TrustedDevice
+    n = 0
+    for d in db.scalars(select(TrustedDevice).where(TrustedDevice.user_id == user_id)):
+        if keep_hash and d.token_hash == keep_hash:
+            continue
+        db.delete(d)
+        n += 1
+    return n
 
 
 # ---------- admin sessions ----------

@@ -1,7 +1,7 @@
 {
   "name": "bessel-guestwifi-console",
   "productName": "Guest Wi-Fi Console",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Desktop app for the guest Wi-Fi admin console with Wi-Fi request alerts",
   "main": "main.js",
   "author": "IRFMW IT",
@@ -24,7 +24,9 @@
       "main.js",
       "settings.html",
       "preload-settings.js",
-      "assets/**"
+      "assets/**",
+      "offline.html",
+      "preload-offline.js"
     ],
     "directories": {
       "output": "dist",

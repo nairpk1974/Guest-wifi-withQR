@@ -8,6 +8,7 @@
 // Security notes
 // - The console runs as a normal web page: no Node.js access, context isolation and sandbox on.
 // - Only the configured server is opened inside the app; any other link opens in the default browser.
+// - Sign-in: "Remember this PC" on the login page keeps the app signed in (server-side, 30 days).
 // - Certificates: a valid (public) certificate is accepted normally. While the server still uses its
 //   self-signed certificate, the app asks once and then pins that exact certificate (trust on first use).
 //   A different certificate later is refused, unless it is publicly valid.
@@ -31,6 +32,8 @@ let lastCount = 0
 let lastRemind = 0
 let state = 'starting' // starting | ok | signed-out | offline
 let pendingTrust = null
+let certRejected = false // last load failed because the server certificate was not trusted
+let declinedFp = null     // fingerprint the user said no to: don't ask again until "Try again"
 
 const startHidden = process.argv.includes('--hidden')
 const IS_WIN = process.platform === 'win32'
@@ -51,35 +54,45 @@ const base = () => cfg.url.replace(/\/+$/, '')
 const baseHost = () => { try { return new URL(cfg.url).hostname } catch { return '' } }
 const sameOrigin = (u) => { try { return new URL(u).origin === new URL(cfg.url).origin } catch { return false } }
 
+// The trust question must never hide behind the main window: show the window and parent the dialog to it.
+function frontWindow() {
+  if (!win) return undefined
+  if (!win.isVisible()) win.show()
+  if (win.isMinimized()) win.restore()
+  win.focus()
+  return win
+}
+
 // ---------- certificates (trust on first use for the configured host only) ----------
 function setupCertificates(ses) {
   ses.setCertificateVerifyProc((req, callback) => {
-    if (req.verificationResult === 'net::OK') return callback(-3) // publicly valid: normal checks
+    if (req.verificationResult === 'net::OK') { certRejected = false; return callback(-3) } // publicly valid: normal checks
     if (req.hostname !== baseHost()) return callback(-2)
     const fp = req.certificate.fingerprint
     const pinned = cfg.pins[req.hostname]
-    if (pinned && pinned === fp) return callback(0)
+    if (pinned && pinned === fp) { certRejected = false; return callback(0) }
+    if (declinedFp === fp && !pendingTrust) { certRejected = true; return callback(-2) }
     if (pinned && pinned !== fp) {
       if (!pendingTrust) {
-        pendingTrust = dialog.showMessageBox({
+        pendingTrust = dialog.showMessageBox(frontWindow(), {
           type: 'warning', title: 'Certificate changed',
           message: `The server certificate for ${req.hostname} has changed.`,
           detail: `This can be expected after a certificate renewal, or it can mean someone is intercepting the connection.\n\nNew fingerprint:\n${fp}\n\nTrust the new certificate only if IT has just changed it.`,
           buttons: ['Do not connect', 'Trust new certificate'], defaultId: 0, cancelId: 0, noLink: true
-        }).then(r => { if (r.response === 1) { cfg.pins[req.hostname] = fp; saveCfg() } }).finally(() => { pendingTrust = null })
+        }).then(r => { if (r.response === 1) { cfg.pins[req.hostname] = fp; saveCfg(); declinedFp = null } else { declinedFp = fp } }).finally(() => { pendingTrust = null })
       }
-      pendingTrust.then(() => callback(cfg.pins[req.hostname] === fp ? 0 : -2))
+      pendingTrust.then(() => { const okPin = cfg.pins[req.hostname] === fp; certRejected = !okPin; callback(okPin ? 0 : -2) })
       return
     }
     if (!pendingTrust) {
-      pendingTrust = dialog.showMessageBox({
+      pendingTrust = dialog.showMessageBox(frontWindow(), {
         type: 'question', title: 'Trust this server?',
         message: `${req.hostname} uses a private (self-signed) certificate.`,
         detail: `Check with IT that this is the Guest Wi-Fi server, then click Trust. The app remembers this exact certificate and warns you if it ever changes.\n\nFingerprint:\n${fp}`,
         buttons: ['Cancel', 'Trust'], defaultId: 1, cancelId: 0, noLink: true
-      }).then(r => { if (r.response === 1) { cfg.pins[req.hostname] = fp; saveCfg() } }).finally(() => { pendingTrust = null })
+      }).then(r => { if (r.response === 1) { cfg.pins[req.hostname] = fp; saveCfg(); declinedFp = null } else { declinedFp = fp } }).finally(() => { pendingTrust = null })
     }
-    pendingTrust.then(() => callback(cfg.pins[req.hostname] === fp ? 0 : -2))
+    pendingTrust.then(() => { const okPin = cfg.pins[req.hostname] === fp; certRejected = !okPin; callback(okPin ? 0 : -2) })
   })
 }
 
@@ -88,7 +101,8 @@ function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 860, minWidth: 900, minHeight: 600, show: false,
     title: 'Guest Wi-Fi Console', icon: asset('icon.png'), backgroundColor: '#f3f5f8',
-    webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false }
+    webPreferences: { partition: PARTITION, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false,
+      preload: path.join(__dirname, 'preload-offline.js') }
   })
   if (!IS_MAC) win.setMenuBarVisibility(false)
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -101,11 +115,12 @@ function createWindow() {
   })
   win.webContents.on('did-fail-load', (_e, code, desc, url, isMain) => {
     if (!isMain || code === -3) return
-    win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(offlinePage(desc)))
+    showOffline(desc)
   })
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return
-    if (input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r')) { e.preventDefault(); win.loadURL(win.webContents.getURL().startsWith('data:') ? cfg.url : win.webContents.getURL()) }
+    if (input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r')) { e.preventDefault(); retryConnect() }
+    if ((input.control || input.meta) && input.key.toLowerCase() === 'q') { e.preventDefault(); quitApp() }
     if ((input.control || input.meta) && (input.key === '+' || input.key === '=')) { e.preventDefault(); win.webContents.setZoomLevel(win.webContents.getZoomLevel() + 0.5) }
     if ((input.control || input.meta) && input.key === '-') { e.preventDefault(); win.webContents.setZoomLevel(win.webContents.getZoomLevel() - 0.5) }
     if ((input.control || input.meta) && input.key === '0') { e.preventDefault(); win.webContents.setZoomLevel(0) }
@@ -126,18 +141,34 @@ function createWindow() {
   if (!startHidden) win.once('ready-to-show', () => win.show())
 }
 
-function offlinePage(desc) {
-  const esc = (s) => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
-  return `<!doctype html><meta charset="utf-8"><title>Not connected</title><body style="font-family:Segoe UI,sans-serif;background:#f3f5f8;color:#101828;display:grid;place-items:center;height:100vh;margin:0">
-  <div style="background:#fff;border-radius:14px;padding:32px 36px;max-width:520px;box-shadow:0 1px 3px #0002"><h2 style="margin-top:0;color:#0b3d5c">Cannot reach the Guest Wi-Fi server</h2>
-  <p>${esc(cfg.url)}</p><p style="color:#667085">${esc(desc)}</p>
-  <p>Check the network connection or VPN, then press <b>F5</b> to try again. To change the server address, right-click the tray icon and choose <b>Server address…</b></p></div></body>`
+function isOffline() { const u = win ? win.webContents.getURL() : ''; return u.startsWith('file:') || u.startsWith('data:') }
+
+function showOffline(desc) {
+  const cert = certRejected || /CERT|SSL/i.test(desc || '')
+  if (certRejected) desc = 'The server certificate was not trusted on this PC.'
+  win.loadFile(path.join(__dirname, 'offline.html'), { query: { url: cfg.url, desc: desc || '', cert: cert ? '1' : '' } })
 }
+
+// Retry. Chromium caches a refused certificate for the rest of the run, so after a certificate refusal the
+// app restarts itself; the "Trust this server?" question then appears again.
+function restartApp() { quitting = true; app.relaunch(); app.exit(0) }
+function retryConnect() {
+  if (certRejected) return restartApp()
+  const cur = win.webContents.getURL()
+  win.loadURL(isOffline() || !cur ? cfg.url : cur)
+}
+
+function quitApp() { quitting = true; app.quit() }
+
+ipcMain.handle('offline:retry', () => { retryConnect(); return true })
+ipcMain.handle('offline:forget-cert', () => { delete cfg.pins[baseHost()]; saveCfg(); restartApp(); return true })
+ipcMain.handle('offline:settings', () => { openSettings(); return true })
+ipcMain.handle('offline:quit', () => { quitApp(); return true })
 
 function showWin(pathname) {
   if (!win) createWindow()
   if (pathname) win.loadURL(base() + pathname)
-  else if (win.webContents.getURL().startsWith('data:')) win.loadURL(cfg.url)
+  else if (isOffline()) retryConnect()
   win.show(); if (win.isMinimized()) win.restore(); win.focus()
 }
 
@@ -164,16 +195,17 @@ function updateTray() {
       click: (m) => { app.setLoginItemSettings({ openAtLogin: m.checked, openAsHidden: true, args: ['--hidden'] }); updateTray() } }]),
     { label: 'Server address…', click: openSettings },
     { type: 'separator' },
-    { label: 'Quit', click: () => { quitting = true; app.quit() } }
+    { label: 'Reconnect', click: () => { showWin(); retryConnect() } },
+    { label: 'Quit', click: quitApp }
   ]))
 }
 
 // ---------- polling for Wi-Fi requests ----------
-function fetchJson(urlPath) {
+function fetchJson(urlPath, method = 'GET') {
   return new Promise((resolve) => {
     let req
     try {
-      req = net.request({ url: base() + urlPath, session: session.fromPartition(PARTITION), useSessionCookies: true })
+      req = net.request({ method, url: base() + urlPath, session: session.fromPartition(PARTITION), useSessionCookies: true })
     } catch { return resolve({ status: 0 }) }
     req.setHeader('Accept', 'application/json')
     const timer = setTimeout(() => { try { req.abort() } catch {} resolve({ status: 0 }) }, 8000)
@@ -208,7 +240,15 @@ function notify(title, body, pathname, quiet = false) {
 }
 
 async function poll() {
-  const r = await fetchJson('/api/requests')
+  let r = await fetchJson('/api/requests')
+  if (r.status === 401) {
+    // Session expired: if this PC is remembered, start a new session silently and keep alerting.
+    const resumed = await fetchJson('/api/auth/resume', 'POST')
+    if (resumed.status === 200) {
+      r = await fetchJson('/api/requests')
+      if (win && !isOffline() && !win.isVisible()) win.webContents.reload() // window picks up the new session
+    }
+  }
   if (r.status === 401 || r.status === 403) { state = 'signed-out'; lastCount = 0; seen.clear(); return updateTray() }
   if (r.status !== 200 || !r.data || !Array.isArray(r.data.items)) { state = 'offline'; return updateTray() }
   state = 'ok'

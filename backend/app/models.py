@@ -104,6 +104,24 @@ class AdminSession(Base):
     user: Mapped[User] = relationship()
 
 
+class TrustedDevice(Base):
+    """'Remember this PC': lets a browser / desktop app start a new admin session without password + MFA
+    for a limited time. Only the SHA-256 of the token is stored; the token itself is an httponly cookie."""
+
+    __tablename__ = "trusted_devices"
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_used_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+    user: Mapped[User] = relationship()
+
+
 class MfaTicket(Base):
     """Short-lived ticket between password step and TOTP step of login."""
 

@@ -5,7 +5,7 @@ import { Alert, Field, Logo } from '../ui'
 
 export default function Login() {
   const { refresh } = useAuth()
-  const [form, setForm] = useState({ username: '', password: '' })
+  const [form, setForm] = useState({ username: '', password: '', remember: false })
   const [ticket, setTicket] = useState(null)
   const [code, setCode] = useState('')
   const [err, setErr] = useState('')
@@ -19,7 +19,7 @@ export default function Login() {
         const r = await api.post('/api/auth/login', form)
         if (r.mfa_required) { setTicket(r.ticket); setBusy(false); return }
       } else {
-        await api.post('/api/auth/mfa', { ticket, code: code.replace(/\s/g, '') })
+        await api.post('/api/auth/mfa', { ticket, code: code.replace(/\s/g, ''), remember: form.remember })
       }
       await refresh()
     } catch (ex) {
@@ -47,6 +47,10 @@ export default function Login() {
               onChange={e => setCode(e.target.value)} required />
           </Field>
         )}
+        <label className="check small">
+          <input type="checkbox" checked={form.remember} onChange={e => setForm({ ...form, remember: e.target.checked })} />
+          <span>Remember this PC for 30 days (don't tick on shared or public computers)</span>
+        </label>
         <button className="btn primary block" disabled={busy}>{busy ? 'Please wait…' : ticket ? 'Verify' : 'Sign in'}</button>
         <p className="muted small center">Authorised Bessel Systems staff only. All activity is logged.</p>
       </form>

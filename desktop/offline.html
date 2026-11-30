@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Not connected</title>
+<style>
+  body { font-family: "Segoe UI", system-ui, -apple-system, sans-serif; background: #f3f5f8; color: #101828; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+  .card { background: #fff; border-radius: 14px; padding: 30px 36px; max-width: 560px; box-shadow: 0 1px 3px #0002; }
+  h2 { margin-top: 0; color: #0b3d5c; }
+  .muted { color: #667085; } .mono { font-family: Consolas, monospace; font-size: 13px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 18px; }
+  button { padding: 9px 16px; font-size: 14px; border-radius: 8px; border: 1px solid #cfd7e0; background: #fff; cursor: pointer; }
+  button.primary { background: #0b3d5c; color: #fff; border-color: #0b3d5c; }
+  .hide { display: none; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h2 id="title">Cannot reach the Guest Wi-Fi server</h2>
+  <p class="mono" id="url"></p>
+  <p class="muted" id="desc"></p>
+  <div id="certhelp" class="hide">
+    <p>The server's certificate is <b>not trusted yet</b> on this PC (the "Trust this server?" question was cancelled or closed).</p>
+    <p>Click <b>Try again</b>: the app restarts and asks again. Check the fingerprint with IT, then click <b>Trust</b>.
+      If IT has just renewed the certificate, click <b>Forget saved certificate</b> instead.</p>
+  </div>
+  <p id="nethelp">Check the network connection or VPN, then click <b>Try again</b>.</p>
+  <div class="row">
+    <button class="primary" id="retry">Try again</button>
+    <button id="forget" class="hide">Forget saved certificate</button>
+    <button id="settings">Server address…</button>
+    <button id="quit">Quit app</button>
+  </div>
+</div>
+<script>
+  const q = new URLSearchParams(location.search)
+  document.getElementById('url').textContent = q.get('url') || ''
+  document.getElementById('desc').textContent = q.get('desc') || ''
+  if (q.get('cert')) {
+    document.getElementById('title').textContent = 'Server certificate not trusted'
+    document.getElementById('certhelp').classList.remove('hide')
+    document.getElementById('forget').classList.remove('hide')
+    document.getElementById('nethelp').classList.add('hide')
+  }
+  document.getElementById('retry').onclick = () => window.app.retry()
+  document.getElementById('forget').onclick = () => window.app.forgetCert()
+  document.getElementById('settings').onclick = () => window.app.settings()
+  document.getElementById('quit').onclick = () => window.app.quit()
+</script>
+</body>
+</html>

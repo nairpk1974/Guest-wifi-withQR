@@ -9,6 +9,7 @@ import Register from './pages/Register'
 import Visitors from './pages/Visitors'
 import PermanentCodes from './pages/PermanentCodes'
 import Requests from './pages/Requests'
+import Account from './pages/Account'
 import Sessions from './pages/Sessions'
 import Reports from './pages/Reports'
 import Users from './pages/Users'
@@ -61,7 +62,10 @@ export default function App() {
         <div className="side-user">
           <div><b>{user.full_name}</b></div>
           <div className="muted small">{ROLE_LABEL[user.role]}{user.location_code ? ` · ${user.location_code}` : ''}</div>
-          <button className="btn ghost sm" onClick={logout}>Sign out</button>
+          <div className="row">
+            <NavLink className="btn ghost sm" to="/account">My account</NavLink>
+            <button className="btn ghost sm" onClick={logout} title="Also forgets this PC if it was remembered">Sign out</button>
+          </div>
         </div>
       </aside>
       <div className="main">
@@ -83,6 +87,7 @@ export default function App() {
             {can('super_admin') && <Route path="/users" element={<Users />} />}
             {can('super_admin') && <Route path="/locations" element={<Locations />} />}
             {can('super_admin') && <Route path="/portal-texts" element={<PortalTexts />} />}
+            <Route path="/account" element={<Account />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>
