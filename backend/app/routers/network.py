@@ -48,14 +48,18 @@ def _site_view(db: Session, loc: Location, admin: bool = False) -> dict:
          "blocked": [{"mac": b.mac, "label": b.label, "reason": b.reason, "by": b.blocked_by, "at": iso(b.blocked_at)}
                      for b in db.scalars(select(OmadaBlock).where(OmadaBlock.location_id == loc.id)
                                          .order_by(OmadaBlock.blocked_at.desc()))]}
+    code = loc.code
+    if not omada.configured(code):
+        v["error"] = f"Omada controller for {code} not set up yet (OMADA_{code}_* in .env, docs 20)"
+        return v
     if not loc.omada_site_id:
         v["error"] = "Omada site not selected (Locations & firewalls)"
         return v
     site = loc.omada_site_id
     try:
-        v["devices"] = omada.cached(f"devices:{site}", CACHE_S, lambda: omada.devices(site))
-        allc = omada.cached(f"clients:{site}", CACHE_S, lambda: omada.clients(site))
-        ss = omada.cached(f"ssids:{site}", 60, lambda: omada.ssids(site))
+        v["devices"] = omada.cached(f"devices:{code}:{site}", CACHE_S, lambda: omada.devices(code, site))
+        allc = omada.cached(f"clients:{code}:{site}", CACHE_S, lambda: omada.clients(code, site))
+        ss = omada.cached(f"ssids:{code}:{site}", 60, lambda: omada.ssids(code, site))
     except omada.OmadaError as e:
         v["error"] = str(e)
         return v
@@ -82,13 +86,17 @@ def network(user: User = Depends(require_roles(*ANY)), db: Session = Depends(get
 
 
 @router.get("/sites")
-def omada_sites(user: User = Depends(require_roles(Role.super_admin))):
-    """Test the Omada connection and list its sites (to map each office to an Omada site)."""
-    if not omada.configured():
-        return {"ok": False, "message": "Set OMADA_URL, OMADA_ID, OMADA_CLIENT_ID and OMADA_CLIENT_SECRET in .env first.",
-                "sites": []}
+def omada_sites(location_id: int, user: User = Depends(require_roles(Role.super_admin)), db: Session = Depends(get_db)):
+    """Test the office's Omada controller connection and list its sites (to map the office to an Omada site)."""
+    loc = db.get(Location, location_id)
+    if not loc:
+        raise HTTPException(404, "Location not found")
+    if not omada.configured(loc.code):
+        c = loc.code
+        return {"ok": False, "message": f"Set OMADA_{c}_URL, OMADA_{c}_CLIENT_ID and OMADA_{c}_CLIENT_SECRET in .env "
+                                        "on the server first (docs 20).", "sites": []}
     try:
-        s = omada.sites()
+        s = omada.sites(loc.code)
     except omada.OmadaError as e:
         return {"ok": False, "message": str(e), "sites": []}
     return {"ok": True, "message": f"Connected. {len(s)} Omada site(s).", "sites": s}
@@ -99,8 +107,8 @@ def _loc(db: Session, user: User, location_id: int) -> Location:
     if not loc:
         raise HTTPException(404, "Location not found")
     assert_location(user, loc.id)
-    if not loc.omada_site_id:
-        raise HTTPException(400, "Omada site not selected for this office")
+    if not omada.configured(loc.code) or not loc.omada_site_id:
+        raise HTTPException(400, "Omada controller or site not set up for this office")
     return loc
 
 
@@ -115,7 +123,7 @@ def client_command(location_id: int, mac: str, cmd: str, request: Request, body:
     if not m:
         raise HTTPException(400, "Invalid MAC address")
     try:
-        omada.client_cmd(loc.omada_site_id, m, cmd)
+        omada.client_cmd(loc.code, loc.omada_site_id, m, cmd)
     except omada.OmadaError as e:
         raise HTTPException(502, f"Omada: {e}")
     reason = (body.reason if body else None) or None
@@ -139,11 +147,11 @@ def guest_ssid(location_id: int, body: SsidIn, request: Request, user: User = De
     """Switch the office's guest SSID on or off in Omada."""
     loc = _loc(db, user, location_id)
     try:
-        ss = omada.ssids(loc.omada_site_id)
+        ss = omada.ssids(loc.code, loc.omada_site_id)
         s = next((x for x in ss if (x["name"] or "").lower() == loc.ssid.lower()), None)
         if not s:
             raise HTTPException(404, f"SSID {loc.ssid} not found in the Omada site")
-        omada.set_ssid(loc.omada_site_id, s["id"], body.enable)
+        omada.set_ssid(loc.code, loc.omada_site_id, s["id"], body.enable)
     except omada.OmadaError as e:
         raise HTTPException(502, f"Omada: {e}")
     audit(db, request, user, "omada.guest_ssid_" + ("on" if body.enable else "off"), "location", str(loc.id), loc.id,
