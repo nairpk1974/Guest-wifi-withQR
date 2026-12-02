@@ -138,8 +138,8 @@ class LocationPatch(BaseModel):
     monitor_host: str | None = Field(default=None, max_length=64)
     api_url: str | None = Field(default=None, max_length=120)
     omada_site_id: str | None = Field(default=None, max_length=64)
-    omada_web_url: str | None = Field(default=None, max_length=200)
-    firewall_web_url: str | None = Field(default=None, max_length=200)
+    omada_web_url: str | None = Field(default=None, max_length=1000)
+    firewall_web_url: str | None = Field(default=None, max_length=1000)
     enabled: bool | None = None
 
     @field_validator("omada_web_url", "firewall_web_url")

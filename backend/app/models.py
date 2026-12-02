@@ -62,8 +62,8 @@ class Location(Base):
     api_url: Mapped[str | None] = mapped_column(String(120), nullable=True)
     # Omada controller integration (docs/20): site id in the Omada Open API + web links for the app
     omada_site_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    omada_web_url: Mapped[str | None] = mapped_column(String(200), nullable=True)
-    firewall_web_url: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    omada_web_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    firewall_web_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     last_radius_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_ping_ok_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_ping_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

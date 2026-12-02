@@ -26,7 +26,7 @@ export function Field({ label, children, hint }) {
     <label className="field">
       <span>{label}</span>
       {children}
-      {hint && <small className="muted">{hint}</small>}
+      {hint && <small className="muted" style={{ overflowWrap: "anywhere" }}>{hint}</small>}
     </label>
   )
 }
