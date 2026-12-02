@@ -17,7 +17,8 @@ function UserForm({ initial, onSave, onCancel, locations, isNew }) {
         {Object.entries(ROLE_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></Field>
       {f.role === 'reception' && (
         <Field label="Location"><select required value={f.location_id || ''} onChange={set('location_id')}><option value="">Select…</option>
-          {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}</select></Field>
+          {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+          {locations.length > 1 && <option value="all">All offices ({locations.map(l => l.code).join(' + ')})</option>}</select></Field>
       )}
       <div className="row"><button className="btn primary">Save</button><button type="button" className="btn ghost" onClick={onCancel}>Cancel</button></div>
     </form>
@@ -37,7 +38,9 @@ export default function Users() {
 
   const save = async (f) => {
     setErr('')
-    const body = { ...f, email: f.email || null, location_id: f.role === 'reception' ? Number(f.location_id) : null }
+    const all = f.role === 'reception' && f.location_id === 'all'
+    const body = { ...f, email: f.email || null, all_sites: all,
+      location_id: f.role === 'reception' && !all ? Number(f.location_id) : null }
     try {
       if (edit.isNew) {
         const r = await api.post('/api/admin/users', body)
@@ -73,12 +76,12 @@ export default function Users() {
           <tbody>{users.map(u => (
             <tr key={u.id}>
               <td><b>{u.full_name}</b><div className="muted small">{u.username}{u.email ? ` · ${u.email}` : ''}</div></td>
-              <td>{ROLE_LABEL[u.role]}</td><td>{u.location_code || 'All'}</td>
+              <td>{ROLE_LABEL[u.role]}</td><td>{u.location_code === 'ALL' || !u.location_code ? 'All offices' : u.location_code}</td>
               <td>{u.mfa_enabled ? <span className="badge ok">on</span> : <span className="badge warn">off</span>}</td>
               <td>{!u.is_active ? <span className="badge bad">disabled</span> : u.locked_until && new Date(u.locked_until) > new Date() ? <span className="badge bad">locked</span> : <span className="badge ok">active</span>}</td>
               <td className="small">{fmt.dt(u.last_login_at)}</td>
               <td className="actions">
-                <button className="btn ghost sm" onClick={() => setEdit({ isNew: false, user: u })}>Edit</button>
+                <button className="btn ghost sm" onClick={() => setEdit({ isNew: false, user: { ...u, location_id: u.all_sites ? 'all' : u.location_id } })}>Edit</button>
                 <button className="btn ghost sm" onClick={() => action(u, 'reset-password', `Reset password for ${u.username}? A temporary password will be shown once.`)}>Reset password</button>
                 {u.mfa_enabled && <button className="btn ghost sm" onClick={() => action(u, 'reset-mfa', `Reset MFA for ${u.username}?`)}>Reset MFA</button>}
                 <button className="btn ghost sm" onClick={() => action(u, 'forget-devices', `Sign ${u.username} out everywhere and forget all remembered PCs?`)}>Sign out everywhere</button>

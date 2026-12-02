@@ -28,7 +28,8 @@ def location_out(loc: Location, full: bool = False, admin_links: bool = False) -
 
 def user_out(u: User) -> dict:
     return {"id": u.id, "username": u.username, "full_name": u.full_name, "email": u.email, "role": u.role.value,
-            "location_id": u.location_id, "location_code": u.location.code if u.location else None,
+            "location_id": u.location_id, "all_sites": bool(u.all_sites),
+            "location_code": "ALL" if u.role.value == "reception" and u.all_sites else (u.location.code if u.location else None),
             "is_active": u.is_active, "mfa_enabled": u.mfa_enabled, "must_change_password": u.must_change_password,
             "locked_until": iso(u.locked_until), "last_login_at": iso(u.last_login_at), "created_at": iso(u.created_at)}
 

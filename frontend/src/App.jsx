@@ -63,7 +63,7 @@ export default function App() {
         </nav>
         <div className="side-user">
           <div><b>{user.full_name}</b></div>
-          <div className="muted small">{ROLE_LABEL[user.role]}{user.location_code ? ` · ${user.location_code}` : ''}</div>
+          <div className="muted small">{ROLE_LABEL[user.role]}{user.location_code ? ` · ${user.location_code === 'ALL' ? 'All offices' : user.location_code}` : ''}</div>
           <div className="row">
             <NavLink className="btn ghost sm" to="/account">My account</NavLink>
             <button className="btn ghost sm" onClick={logout} title="Also forgets this PC if it was remembered">Sign out</button>

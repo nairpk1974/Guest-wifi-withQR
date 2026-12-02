@@ -39,10 +39,10 @@ def portal_texts(db: Session) -> tuple[str, str]:
     return get_setting(db, "terms_text", DEFAULT_TERMS), get_setting(db, "privacy_text", DEFAULT_PRIVACY)
 
 
-def _validate_role_location(db: Session, role: Role, location_id: int | None) -> None:
-    if role == Role.reception:
+def _validate_role_location(db: Session, role: Role, location_id: int | None, all_sites: bool = False) -> None:
+    if role == Role.reception and not all_sites:
         if not location_id or not db.get(Location, location_id):
-            raise HTTPException(400, "Reception accounts must be assigned to a location")
+            raise HTTPException(400, "Reception accounts must be assigned to a location (or to all offices)")
 
 
 def _temp_password() -> str:
@@ -59,14 +59,16 @@ def create_user(body: UserIn, request: Request, user: User = Depends(SUPER), db:
     username = body.username.lower()
     if db.scalar(select(User).where(User.username == username)):
         raise HTTPException(409, "Username already exists")
-    _validate_role_location(db, body.role, body.location_id)
+    all_sites = body.role == Role.reception and body.all_sites
+    _validate_role_location(db, body.role, body.location_id, all_sites)
     temp = _temp_password()
-    u = User(username=username, full_name=body.full_name, email=body.email, role=body.role,
-             location_id=body.location_id if body.role == Role.reception else None,
+    u = User(username=username, full_name=body.full_name, email=body.email, role=body.role, all_sites=all_sites,
+             location_id=body.location_id if body.role == Role.reception and not all_sites else None,
              password_hash=hash_password(temp), must_change_password=True)
     db.add(u)
     db.flush()
-    audit(db, request, user, "user.created", "user", str(u.id), role=body.role.value, username=username)
+    audit(db, request, user, "user.created", "user", str(u.id), role=body.role.value, username=username,
+          all_sites=all_sites)
     db.commit()
     db.refresh(u)
     return {"user": user_out(u), "temporary_password": temp}
@@ -83,12 +85,18 @@ def update_user(user_id: int, body: UserPatch, request: Request, user: User = De
         raise HTTPException(400, "You cannot deactivate or demote your own account")
     role = data.get("role", u.role)
     loc = data.get("location_id", u.location_id)
-    _validate_role_location(db, role, loc)
+    all_sites = bool(data["all_sites"]) if data.get("all_sites") is not None else bool(u.all_sites)
+    data.pop("all_sites", None)
+    _validate_role_location(db, role, loc, all_sites)
+    changed_scope = all_sites != bool(u.all_sites)
     for k, v in data.items():
         setattr(u, k, v)
-    if role != Role.reception:
+    u.all_sites = role == Role.reception and all_sites
+    if role != Role.reception or u.all_sites:
         u.location_id = None
-    if data.get("is_active") is False or "role" in data or "location_id" in data:
+    if changed_scope:
+        data["all_sites"] = u.all_sites
+    if data.get("is_active") is False or "role" in data or "location_id" in data or changed_scope:
         for s in db.scalars(select(AdminSession).where(AdminSession.user_id == u.id)):
             db.delete(s)  # force re-login with new privileges
         forget_trusted_devices(db, u.id)

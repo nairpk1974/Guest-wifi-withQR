@@ -7,7 +7,7 @@
 | HTTPS throughout | nginx TLS 1.2/1.3, HSTS; HTTP → HTTPS redirect. Backend, DB and RADIUS-to-backend traffic stay on private Docker networks. |
 | Secure password hashing | Argon2id (`argon2-cffi`). Policy: ≥12 characters and 3 character classes. Temporary passwords must be changed at first login. |
 | MFA | TOTP (RFC 6238) for all administrators; enforced when `MFA_ENFORCED=true`. MFA secrets are encrypted at rest (Fernet). |
-| RBAC | Super Administrator, Reception/Admin (pinned to one location), Security/Audit (read-only). Enforced server-side on every endpoint, including location scoping on lists, details, sessions and reports. |
+| RBAC | Super Administrator, Reception/Admin (pinned to one location, or to **all offices** when a Super Administrator chooses "All offices" as its Location; same rights, wider scope; changing it signs the user out), Security/Audit (read-only). Enforced server-side on every endpoint, including location scoping on lists, details, sessions and reports. |
 | API authentication | Server-side sessions (random 256-bit token, stored as SHA-256), HttpOnly + Secure + SameSite=Strict cookie scoped to `/api`, 30-minute idle and 10-hour absolute timeout. Internal RADIUS API uses a shared key header and is not published by nginx. |
 | Rate limiting | nginx `limit_req`: login/MFA 10/min per IP; guest pages 30/min; API 20 r/s. App-level: account lockout after 5 failures (15 min), max 5 TOTP attempts per login ticket, max 10 failed guest code/QR attempts per IP per 15 min. |
 | CSRF | Per-session CSRF token required in the `X-CSRF-Token` header on every state-changing admin request. Guest forms use a double-submit token. SameSite cookies. |

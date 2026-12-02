@@ -79,6 +79,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[Role] = mapped_column(Enum(Role, name="role"))
     location_id: Mapped[int | None] = mapped_column(ForeignKey("locations.id"), nullable=True)
+    all_sites: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # reception at every office
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     mfa_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -179,6 +179,8 @@ def require_roles(*roles: Role):
 def location_scope(user: User) -> int | None:
     """None = all locations. Reception users are pinned to their own site."""
     if user.role == Role.reception:
+        if user.all_sites:
+            return None
         if user.location_id is None:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Reception account has no location assigned")
         return user.location_id

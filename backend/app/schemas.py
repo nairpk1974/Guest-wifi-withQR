@@ -119,6 +119,7 @@ class UserIn(BaseModel):
     email: str | None = Field(default=None, max_length=160)
     role: Role
     location_id: int | None = None
+    all_sites: bool = False
 
 
 class UserPatch(BaseModel):
@@ -126,6 +127,7 @@ class UserPatch(BaseModel):
     email: str | None = Field(default=None, max_length=160)
     role: Role | None = None
     location_id: int | None = None
+    all_sites: bool | None = None
     is_active: bool | None = None
 
 
