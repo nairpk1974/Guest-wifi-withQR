@@ -42,8 +42,15 @@ REQUEST_WAIT_MINUTES = 30  # unanswered self-service requests are cancelled afte
 MAX_PENDING_REQUESTS_PER_SITE = 30
 
 
+def _handoff_origin() -> str | None:
+    u = urlsplit(get_settings().guest_handoff_url or "")
+    return f"{u.scheme}://{u.netloc}" if u.scheme in ("http", "https") and u.netloc else None
+
+
 def _csp(form_origin: str | None = None) -> str:
-    fa = "'self'" + (f" {form_origin}" if form_origin else "")
+    # form-action also applies to redirects after a form post: the portal's forms (code, QR, request) may be
+    # answered with a 303 to the http hand-off page, so its origin must be allowed too (docs 21).
+    fa = " ".join(x for x in ("'self'", _handoff_origin(), form_origin) if x)
     return ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
             f"form-action {fa}; frame-ancestors 'none'; base-uri 'none'")
 
