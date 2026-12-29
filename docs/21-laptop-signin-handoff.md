@@ -8,7 +8,7 @@ Phones sign in fine. On a **laptop** (Edge, Chrome), after the code is entered o
 
 The last step posts the sign-in from the portal page, which is **https**, to the FortiGate's **http** address on port 1000. Desktop browsers treat an https page sending a form to http as an insecure form, and they warn about it or break it. Phone captive-portal pop-ups don't.
 
-## Fix (version 0e282fc+1)
+## Fix (version a4999d6)
 
 When `GUEST_HANDOFF_URL` is set, the portal sends the browser to a small **plain-http hand-off page** on the server, reached by its IP address. That page posts to the FortiGate, so the post goes from http to http and no warning appears.
 
