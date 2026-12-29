@@ -25,6 +25,11 @@ ssl_session_tickets off;
 server {
     listen 80 default_server;
     server_name _;
+    # Guest sign-in hand-off to the FortiGate (http form -> must be an http page; reached by IP, docs 21)
+    location = /portal/handoff   { limit_req zone=guest burst=20 nodelay; proxy_pass http://backend;
+                                   proxy_set_header Host $host; proxy_set_header X-Real-IP $remote_addr;
+                                   proxy_set_header X-Forwarded-For $remote_addr; proxy_set_header X-Forwarded-Proto http; }
+    location ^~ /static/guest/   { proxy_pass http://backend; expires 1h; }
     location / { return 301 https://$host:${HTTPS_PORT}$request_uri; }
 }
 

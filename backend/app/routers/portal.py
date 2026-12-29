@@ -6,9 +6,11 @@ Flow A (QR):   scan QR -> GET /q/<token> -> accept terms -> POST /q/<token> (cla
 Flow B (code): connect to SSID -> captive popup -> GET /portal?post=..&magic=.. -> enter 8-char code + accept
                terms -> POST /portal/code -> auto-submit credentials to FortiGate -> online.
 """
+import json
+import time
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Form, Request
@@ -25,7 +27,8 @@ from ..config import get_settings
 from ..db import get_db
 from ..models import AccessPass, AuditLog, AuthEvent, Guest, GuestStatus, Location
 from ..schemas import GuestIn
-from ..security import client_ip, consteq, new_token, normalize_code, sha256, utcnow
+from ..security import _fernet, client_ip, consteq, new_token, normalize_code, sha256, utcnow
+from cryptography.fernet import InvalidToken
 from ..useragent import describe
 from .admin import portal_texts
 
@@ -108,12 +111,39 @@ def _autosubmit(request: Request, db: Session, ap: AccessPass, claim: str, usern
     loc, origin = checked
     if loc.id != ap.guest.location_id and not ap.guest.all_sites:
         return _error(request, f"This pass is valid at {ap.guest.location.name} only.", 403)
-    redirect_after = f"{get_settings().guest_base_url.rstrip('/')}/portal/status"
-    resp = _render(request, "autosubmit.html", {"post": post, "magic": magic, "username": username,
-                                                "password": password, "redir": redirect_after},
-                   form_origin=origin)
+    s = get_settings()
+    redirect_after = f"{s.guest_base_url.rstrip('/')}/portal/status"
+    if s.guest_handoff_url and post.lower().startswith("http://"):
+        # https page -> http form is blocked/warned by desktop browsers ("Form is not secure"). Hand over to a
+        # plain-http page on this server instead; the details travel encrypted and expire after HANDOFF_TTL.
+        t = _fernet().encrypt(json.dumps({"p": post, "m": magic, "u": username, "w": password,
+                                          "r": redirect_after, "t": int(time.time())}).encode()).decode()
+        resp = RedirectResponse(f"{s.guest_handoff_url.rstrip('/')}/portal/handoff?t={quote(t)}", status_code=303)
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+    else:
+        resp = _render(request, "autosubmit.html", {"post": post, "magic": magic, "username": username,
+                                                    "password": password, "redir": redirect_after},
+                       form_origin=origin)
     _set_claim(resp, claim, ap.guest.pass_kind == "permanent")
     return resp
+
+
+HANDOFF_TTL = 180  # seconds
+
+
+@router.get("/portal/handoff", response_class=HTMLResponse)
+def portal_handoff(request: Request, t: str = "", db: Session = Depends(get_db)):
+    """Served over plain HTTP (GUEST_HANDOFF_URL): posts the sign-in to the FortiGate without a mixed-form block."""
+    try:
+        d = json.loads(_fernet().decrypt(t.encode(), ttl=HANDOFF_TTL))
+    except (InvalidToken, ValueError, TypeError):
+        return _error(request, "This sign-in link has expired. Open any website to get the sign-in page again.")
+    checked = _validate_post_url(db, d.get("p", ""))
+    if not checked:
+        return _error(request, "This sign-in page was not opened from the Bessel Systems guest network.")
+    return _render(request, "autosubmit.html", {"post": d["p"], "magic": d["m"], "username": d["u"],
+                                                "password": d["w"], "redir": d["r"]}, form_origin=checked[1])
 
 
 # ---------------- Flow A: QR link ----------------

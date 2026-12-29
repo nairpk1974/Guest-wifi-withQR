@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     # Public hostnames (must match nginx + TLS certificate)
     admin_base_url: str = Field("https://wifi-admin.example.invalid", alias="ADMIN_BASE_URL")
     guest_base_url: str = Field("https://guest.example.invalid", alias="GUEST_BASE_URL")
+    # Plain-HTTP address of this server by IP (e.g. http://192.168.0.10:8088). When set, the last step that
+    # hands the sign-in to the FortiGate (an http:// form) is served from here, so laptop browsers do not
+    # block it as an insecure form sent from an https page. An IP address, so HSTS never upgrades it.
+    guest_handoff_url: str = Field("", alias="GUEST_HANDOFF_URL")
 
     # Admin sessions / auth
     session_idle_minutes: int = Field(30, alias="SESSION_IDLE_MINUTES")
